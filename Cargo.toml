@@ -5,7 +5,7 @@ edition = "2024"
 
 [dependencies.rune]
 git = "https://github.com/anomalyco/rune"
-rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+rev = "d90ed5f1ffe684147cae77398daec1ede7a64aa7"
 default-features = false
 # embedded-sans bundles Inter (Regular/Medium/SemiBold), the UI font Rune's TextStyle defaults to.
 # The image formats and the file dialog are for pictures on the board, windows-media for the
@@ -19,22 +19,22 @@ features = [
 # What src/formats/ builds on to read and write other programs' files.
 [dependencies.rune-base64]
 git = "https://github.com/anomalyco/rune"
-rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+rev = "d90ed5f1ffe684147cae77398daec1ede7a64aa7"
 default-features = false
 
 [dependencies.rune-deflate]
 git = "https://github.com/anomalyco/rune"
-rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+rev = "d90ed5f1ffe684147cae77398daec1ede7a64aa7"
 default-features = false
 
 [dependencies.rune-font]
 git = "https://github.com/anomalyco/rune"
-rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+rev = "d90ed5f1ffe684147cae77398daec1ede7a64aa7"
 default-features = false
 
 [dependencies.rune-jpeg]
 git = "https://github.com/anomalyco/rune"
-rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+rev = "d90ed5f1ffe684147cae77398daec1ede7a64aa7"
 default-features = false
 
 # Reads the XML that presentations are made of. The connection between people
@@ -45,12 +45,12 @@ version = "0.8.29"
 # Reads Markdown.
 [dependencies.rune-markdown]
 git = "https://github.com/anomalyco/rune"
-rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+rev = "d90ed5f1ffe684147cae77398daec1ede7a64aa7"
 
 # Colours code, with the lexers of 190 languages built in.
 [dependencies.rune-highlights]
 git = "https://github.com/anomalyco/rune"
-rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+rev = "d90ed5f1ffe684147cae77398daec1ede7a64aa7"
 
 # The time where the user is. The connection above brings it along anyway.
 [dependencies.chrono]
@@ -107,7 +107,7 @@ version = "0.1"
 # Only its download: fetches that model over HTTPS and checks what came.
 [dependencies.rune-update]
 git = "https://github.com/anomalyco/rune"
-rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+rev = "d90ed5f1ffe684147cae77398daec1ede7a64aa7"
 default-features = false
 features = ["net"]
 
@@ -115,21 +115,21 @@ features = ["net"]
 # fills the memory.
 [dependencies.rune-audio]
 git = "https://github.com/anomalyco/rune"
-rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+rev = "d90ed5f1ffe684147cae77398daec1ede7a64aa7"
 default-features = false
 features = ["std"]
 
 # Its software renderer, so tests can look at pixels.
 [dev-dependencies.rune]
 git = "https://github.com/anomalyco/rune"
-rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+rev = "d90ed5f1ffe684147cae77398daec1ede7a64aa7"
 default-features = false
 features = ["cpu-boot"]
 
 # Only its resource writer: puts the icon and version into the .exe.
 [build-dependencies.rune-update]
 git = "https://github.com/anomalyco/rune"
-rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+rev = "d90ed5f1ffe684147cae77398daec1ede7a64aa7"
 default-features = false
 features = ["win-resources"]
 
