@@ -1,0 +1,164 @@
+[package]
+name = "mugen"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies.rune]
+git = "https://github.com/anomalyco/rune"
+rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+default-features = false
+# embedded-sans bundles Inter (Regular/Medium/SemiBold), the UI font Rune's TextStyle defaults to.
+# The image formats and the file dialog are for pictures on the board, windows-media for the
+# startup sound, audio-decode for sounds on the board.
+features = [
+    "accessibility", "animated", "bmp", "devtools", "embedded-sans", "gif", "jpeg", "jpeg-encode",
+    "audio-decode", "layer-effects", "native-file-dialog", "png", "retained-paint", "svg", "text-edit", "virtual-list", "webp",
+    "wgsl-compiler", "windows-media",
+]
+
+# What src/formats/ builds on to read and write other programs' files.
+[dependencies.rune-base64]
+git = "https://github.com/anomalyco/rune"
+rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+default-features = false
+
+[dependencies.rune-deflate]
+git = "https://github.com/anomalyco/rune"
+rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+default-features = false
+
+[dependencies.rune-font]
+git = "https://github.com/anomalyco/rune"
+rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+default-features = false
+
+[dependencies.rune-jpeg]
+git = "https://github.com/anomalyco/rune"
+rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+default-features = false
+
+# Reads the XML that presentations are made of. The connection between people
+# brings it along anyway.
+[dependencies.xml-rs]
+version = "0.8.29"
+
+# Reads Markdown.
+[dependencies.rune-markdown]
+git = "https://github.com/anomalyco/rune"
+rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+
+# Colours code, with the lexers of 190 languages built in.
+[dependencies.rune-highlights]
+git = "https://github.com/anomalyco/rune"
+rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+
+# The time where the user is. The connection above brings it along anyway.
+[dependencies.chrono]
+version = "0.4"
+default-features = false
+features = ["clock"]
+
+# The connection between people who share a board: encrypted, straight from one to the other where
+# their routers let it through, and over a relay where they do not.
+[dependencies.iroh]
+version = "1.7"
+default-features = false
+features = ["portmapper", "tls-ring"]
+
+# What iroh runs on, on a thread of its own and only while a board is shared.
+[dependencies.tokio]
+version = "1"
+default-features = false
+features = ["macros", "rt-multi-thread", "sync", "time"]
+
+# Sets formulas: LaTeX goes in, and which letter of which of KaTeX's fonts goes where comes out.
+[dependencies.ratex-parser]
+version = "0.1.16"
+default-features = false
+
+[dependencies.ratex-layout]
+version = "0.1.16"
+default-features = false
+
+[dependencies.ratex-types]
+version = "0.1.16"
+
+[dependencies.ratex-font]
+version = "0.1.16"
+
+[dependencies.ratex-katex-fonts]
+version = "0.1.16"
+
+# Only to walk through a formula's tree and give its letters another font.
+[dependencies.serde_json]
+version = "1"
+
+# Runs the models that read handwritten formulas, write speech down and read text aloud, on this computer's own processor.
+[dependencies.rten]
+version = "0.28"
+
+[dependencies.rten-tensor]
+version = "0.28"
+
+# Takes accents off their letters, as the model that reads aloud was taught.
+[dependencies.unicode-normalization]
+version = "0.1"
+
+# Only its download: fetches that model over HTTPS and checks what came.
+[dependencies.rune-update]
+git = "https://github.com/anomalyco/rune"
+rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+default-features = false
+features = ["net"]
+
+# The decoder behind audio-decode, asked itself so a sound that is too long is refused before it
+# fills the memory.
+[dependencies.rune-audio]
+git = "https://github.com/anomalyco/rune"
+rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+default-features = false
+features = ["std"]
+
+# Its software renderer, so tests can look at pixels.
+[dev-dependencies.rune]
+git = "https://github.com/anomalyco/rune"
+rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+default-features = false
+features = ["cpu-boot"]
+
+# Only its resource writer: puts the icon and version into the .exe.
+[build-dependencies.rune-update]
+git = "https://github.com/anomalyco/rune"
+rev = "916a158fc4b5f99784fc7a3c992f4734f0e991bd"
+default-features = false
+features = ["win-resources"]
+
+# Drawing PDF artwork without any optimization takes seconds for each page.
+[profile.dev]
+opt-level = 1
+
+# Decoding an hour of sound takes a minute without this.
+[profile.dev.package.rune-audio]
+opt-level = 3
+
+# Reading a formula takes minutes instead of a second when these are not fully optimized.
+[profile.dev.package.rten]
+opt-level = 3
+
+[profile.dev.package.rten-base]
+opt-level = 3
+
+[profile.dev.package.rten-gemm]
+opt-level = 3
+
+[profile.dev.package.rten-parallel]
+opt-level = 3
+
+[profile.dev.package.rten-simd]
+opt-level = 3
+
+[profile.dev.package.rten-tensor]
+opt-level = 3
+
+[profile.dev.package.rten-vecmath]
+opt-level = 3
