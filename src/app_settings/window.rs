@@ -18,6 +18,7 @@ use crate::app::features::{self, Feature, Part};
 use crate::app::titlebar::BAND;
 use crate::audio::app_sounds::When;
 use crate::audio::speech::Which;
+use crate::app::features::on_and_off::Switches;
 use crate::canvas::Canvas;
 use crate::commands::key_bindings::{self, Chord, Command};
 use crate::interface::color_wheel::Hsv;
@@ -118,6 +119,8 @@ pub struct Dialog {
     feature: Option<Feature>,
     /// What is looked for among the features, or among the parts of the open one.
     pub(super) sift: TextEdit,
+    /// The switches before the last turning on or off of all, and as that left them.
+    pub(super) undo: Option<[Switches; 2]>,
     /// The long lists on it that show all.
     pub(super) unfolded: Vec<(Part, Place)>,
     pub(super) search: TextEdit,
@@ -179,6 +182,7 @@ impl Dialog {
             tab,
             feature: None,
             sift: TextEdit::default(),
+            undo: None,
             unfolded: Vec::new(),
             search: TextEdit::default(),
             searching: false,

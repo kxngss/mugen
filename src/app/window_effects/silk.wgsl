@@ -126,7 +126,7 @@ fn silk_fs(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
     // The shadow is as wide as around the window, and goes with the last of the cloth.
     let out = max(near.apart, 0.0);
     let left = 1.0 - exp(-(look.now.x - gone) / 260.0);
-    let cast = look.now.w * left * 0.35 * (0.62 * exp(-out / 9.0) + 0.38 * exp(-out / 34.0));
+    let drop_alpha = look.now.w * left * 0.35 * (0.62 * exp(-out / 9.0) + 0.38 * exp(-out / 34.0));
 
     var c = vec4<f32>(0.0);
     if (near.out < 2.0 * blur + 40.0) {
@@ -149,6 +149,6 @@ fn silk_fs(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
         let s = c.rgb / c.a;
         c = vec4<f32>(select(pow((s + 0.055) / 1.055, vec3<f32>(2.4)), s / 12.92, s <= vec3<f32>(0.04045)) * c.a, c.a);
     }
-    c.a += cast * (1.0 - c.a);
+    c.a += drop_alpha * (1.0 - c.a);
     return c;
 }

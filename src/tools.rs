@@ -1,6 +1,7 @@
 //! The drawing tools: what they are set to, how settings reach the objects they apply to, and
 //! what is kept between runs.
 
+pub mod eyedropper;
 pub mod audio;
 pub mod clipboard;
 pub mod code;

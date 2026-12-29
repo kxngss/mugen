@@ -65,7 +65,13 @@ pub fn listed(c: &Canvas, dialog: &Dialog) -> Vec<(Cat, Vec<Told>)> {
             Face::Found => told.found(c, dialog.query()),
             Face::Changed => told.changed(c),
         };
-        if !wanted {
+        let off = match told {
+            Told::Feature(feature) => !feature.is_on(),
+            Told::Part(part) => !part.is_on(),
+            _ => false,
+        };
+        let hidden = off && c.app_shell.only_on && shown == Face::Area(Tab::Features);
+        if !wanted || hidden {
             continue;
         }
         match all.last_mut() {
@@ -149,8 +155,18 @@ pub fn view(c: &Canvas, dialog: &Dialog, a: &Area, sizes: &Sizes) -> El {
     }
     if matches!(shown, Face::Area(Tab::Features)) && page.is_none() {
         parts.push(features_page::search(dialog, room.width, a));
+        parts.push(features_page::filter(c, dialog, room.width, a));
         if all.is_empty() {
-            parts.push(nothing(Face::Found, room.width, a));
+            let none_on = c.app_shell.only_on && dialog.sifted().is_empty();
+            parts.push(if none_on {
+                label(tr!("features.nothing_is_on"), 13.5, a.quiet)
+                    .key("app-none")
+                    .role("status")
+                    .px(8.0)
+                    .wrap()
+            } else {
+                nothing(Face::Found, room.width, a)
+            });
         }
     }
     for (i, (cat, lines)) in all.into_iter().enumerate() {
@@ -233,7 +249,8 @@ fn header(c: &Canvas, dialog: &Dialog, a: &Area, sizes: &Sizes) -> El {
         .key(format!("app-title-{}", page.map_or(shown.name(), Feature::key)))
         .transition(Transition::offset(0.0, 5.0).combined(Transition::opacity()))
         .transition_motion(SAY, Anim::INSTANT);
-    let sign = icon(page.map_or(shown.icon(), Feature::icon), drawn, a.icon);
+    let tint = page.map_or(a.icon, |one| features_page::hue(one.section(), a));
+    let sign = icon(page.map_or(shown.icon(), Feature::icon), drawn, tint);
     let some = matches!(shown, Face::Area(tab) if changed(c, tab) > 0);
     let back = some.then(|| {
         button("app-reset-tab", tr!("settings.rows.reset"), a, |c, _| {
@@ -349,9 +366,11 @@ fn section(
     let id = categories::id(cat);
     let open = mixed || !dialog.sifted().is_empty() || !c.app_shell.turned(&id);
     let turn = id.clone();
+    let tint = (tab == Tab::Features).then(|| features_page::hue(group, a));
     let head = pressable(format!("fold-{id}"), name, a, move |c, _| {
         if !mixed {
             c.app_shell.turn(&turn);
+            c.app_shell.save(c.presets.prefs_mut());
             tell(c, Dialog::shut_clip);
         }
     })
@@ -364,11 +383,11 @@ fn section(
     .radius(SMALL)
     .hover_fill(Color::TRANSPARENT)
     .press_fill(Color::TRANSPARENT)
-    .child(icon(face(tab, group).0, 16.0, a.icon).mr(3.0))
+    .child(icon(face(tab, group).0, 16.0, tint.unwrap_or(a.icon)).mr(3.0))
     .child(
         text(name)
             .font(TextStyle::new(15.0, 600.0).tracking(-0.1))
-            .color(a.ink)
+            .color(tint.unwrap_or(a.ink))
             .truncate(),
     )
     .children(mixed.then(|| label(crate::interface::i18n::label(tab.name()), 12.5, a.quiet)))

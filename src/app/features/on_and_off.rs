@@ -171,6 +171,21 @@ pub fn flip(c: &mut Canvas, feature: Feature, tx: &mut Tx) {
     apply(c, next, tx);
 }
 
+/// Puts the switches back as `now` once gave them.
+pub fn restore(c: &mut Canvas, had: Switches, tx: &mut Tx) {
+    apply(c, had, tx);
+}
+
+/// Turns every part on, or off all that nothing holds.
+pub fn all(c: &mut Canvas, on: bool, tx: &mut Tx) {
+    let mut next = [on; Part::ALL.len()];
+    if !on {
+        let kept = Part::ALL.iter().filter(|part| held(c, **part).is_some());
+        next = kept.fold(next, |next, part| with(next, *part));
+    }
+    apply(c, next, tx);
+}
+
 fn apply(c: &mut Canvas, next: Switches, tx: &mut Tx) {
     let mut state = NOW.get();
     let had = std::mem::replace(&mut state.on, next);

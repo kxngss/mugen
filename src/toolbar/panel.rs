@@ -3,6 +3,7 @@
 mod math_modes;
 mod preset_list;
 mod sample_drawing;
+mod section_icons;
 
 pub use sample_drawing::landscape;
 
@@ -15,11 +16,14 @@ use crate::canvas::Canvas;
 use crate::interface::icons;
 use crate::interface::icons::line_icon;
 use crate::interface::layout::Edge;
+use crate::interface::pointers::dress;
 use crate::interface::motion::{
     self, ARRIVE, CASCADE, CLOSE, DEPART, FOLD, GLIDE, HOVER, LEAD, LEAVE, MELT, PRESS, Paced,
     REFOLD, RELEASE, SHOW, STAGGER, SURFACE, Timed, UNFOLD,
 };
-use crate::interface::panel_controls::{CHEVRON, CLOSE as CROSS, hairline, pressable, well};
+use crate::interface::panel_controls::{
+    CHEVRON, CLOSE as CROSS, FOLD_ALL, RESET, UNFOLD_ALL, hairline, pressable, well,
+};
 use crate::interface::surfaces::words;
 use crate::interface::theme::Theme;
 use crate::tools::kept_settings::SIDE;
@@ -27,9 +31,9 @@ use crate::tools::tool_options::Tools;
 use crate::tools::{Control, Field, Tool};
 use math_modes::{MODE, modes};
 use preset_list::presets;
-use rune::{
-    El, Key, KeyEvent, ScrollSpec, Shadow, Shape, StrokeStyle, TextEdit, TextStyle, Transition, Tx,
-    col, el, row, text_input,
+use rune::{Anim, 
+    Cursor, Drag, El, Key, KeyEvent, Phase, ScrollSpec, Shadow, Shape, StrokeStyle, TextEdit,
+    TextStyle, Transition, Tx, col, el, row, text_input,
 };
 use sample_drawing::preview;
 use std::f32::consts::PI;
@@ -37,6 +41,10 @@ use std::f32::consts::PI;
 const PAD: f32 = 14.0;
 const WIDTH: f32 = 640.0;
 const HEIGHT: f32 = 452.0;
+/// The lowest the user can make it, the room that takes the drag, and a step of the arrow keys.
+const LOWEST: f32 = 180.0;
+const GRIP: f32 = 8.0;
+const STEP: f32 = 24.0;
 /// Its width beside an upright bar.
 const BESIDE: f32 = 520.0;
 const HEADER: f32 = 50.0;
@@ -72,17 +80,21 @@ pub fn poll(c: &mut Canvas, tx: &mut Tx) -> bool {
 }
 
 /// Width and height of the panel, which the bar grows by away from its edge.
-pub fn size(viewport: (f32, f32), plan: &Plan) -> [f32; 2] {
+pub fn size(viewport: (f32, f32), plan: &Plan, set: Option<f32>) -> [f32; 2] {
     let (vw, vh) = viewport;
     let [x, y, w, h] = plan.rect();
     // As far to both sides of the bar's middle as the bar itself may reach.
     let along = |middle: f32| 2.0 * (middle - plan.span[0]).min(plan.span[1] - middle);
     // The page stays in sight past it.
-    let high = |room: f32| HEIGHT.min(vh * 0.62).min(room - 48.0).max(120.0);
+    let wanted = set.map(|set| set.max(LOWEST));
+    let high = |room: f32| {
+        let usual = HEIGHT.min(vh * 0.62);
+        wanted.unwrap_or(usual).min(room - 48.0).max(120.0)
+    };
     let level = |room: f32| [WIDTH.min(along(x + w / 2.0)).max(w), high(room)];
     let upright = |room: f32| {
         let wide = BESIDE.min(room - 48.0).max(150.0_f32.min(room - 8.0));
-        [wide, HEIGHT.min(along(y + h / 2.0)).max(h)]
+        [wide, wanted.unwrap_or(HEIGHT).min(along(y + h / 2.0)).max(h)]
     };
     match plan.edge {
         Edge::Bottom => level(y),
@@ -93,8 +105,8 @@ pub fn size(viewport: (f32, f32), plan: &Plan) -> [f32; 2] {
 }
 
 /// The bar with the panel it has grown into.
-pub fn rect(viewport: (f32, f32), plan: &Plan) -> [f32; 4] {
-    let [wide, high] = size(viewport, plan);
+pub fn rect(viewport: (f32, f32), plan: &Plan, set: Option<f32>) -> [f32; 4] {
+    let [wide, high] = size(viewport, plan, set);
     let [x, y, w, h] = plan.rect();
     let (left, top) = (x + (w - wide) / 2.0, y + (h - high) / 2.0);
     match plan.edge {
@@ -168,8 +180,12 @@ pub fn view(c: &Canvas, [width, height]: [f32; 2], plan: &Plan) -> El {
     // They are there, unseen, a moment before the bar opens: making them takes longer than a
     // frame may, and would hold up its first ones.
     let settings = is_open(c).then(|| {
-        el().key(format!("opening-{}", c.dock.times))
+        let follow = if c.dock.sizing { Anim::INSTANT } else { motion(true).into() };
+        el()
+            .key(format!("opening-{}", c.dock.times))
             .size(size[0], size[1])
+            // Goes along with the bar, so that going back to the usual height is smooth.
+            .animated_height(size[1], follow)
             .child(content(c, size))
             .mount_whole()
             .transition(Transition::opacity())
@@ -194,6 +210,7 @@ pub fn view(c: &Canvas, [width, height]: [f32; 2], plan: &Plan) -> El {
             .pb(room(Edge::Bottom, plan.height))
             .child(el)
     };
+    let grip = (is_open(c) && features::places::has("panel-grip")).then(|| inside(grip(c, size, height, edge)));
     let whole = if upright {
         [width + plan.width, height]
     } else {
@@ -219,6 +236,60 @@ pub fn view(c: &Canvas, [width, height]: [f32; 2], plan: &Plan) -> El {
                 .clip_rounded(radius)
                 .children(settings),
         ))
+        .children(grip)
+}
+
+/// The edge of the tray away from the bar, which is dragged to make the panel higher or lower.
+/// Beside an upright bar that is its foot, and it grows to both sides of its middle.
+fn grip(c: &Canvas, [width, height]: [f32; 2], high: f32, edge: Edge) -> El {
+    let t = c.theme();
+    // How much the panel grows for each point the edge is dragged down.
+    let way = match edge {
+        Edge::Bottom => -1.0,
+        Edge::Top => 1.0,
+        Edge::Left | Edge::Right => 2.0,
+    };
+    let top = if edge == Edge::Bottom { 0.0 } else { height - GRIP };
+    el().w_full().h_full().child(
+        el().key("panel-grip")
+            .absolute(0.0, top)
+            .size(width, GRIP)
+            .role("separator")
+            .label(tr!("toolbar.panel.resize_height"))
+            .focusable(true)
+            .hit()
+            .focus_ring(2.0, -2.0, t.focus)
+            .center()
+            .cursor(dress(Cursor::ResizeNs))
+            .on_drag(move |c: &mut Canvas, drag: &mut Drag, _: &mut Tx| {
+                if drag.phase == Phase::Down {
+                    drag.set_data_xy([high, c.dock.height.unwrap_or(0.0)]);
+                    return;
+                }
+                let [from, had] = drag.data_xy();
+                if drag.cancelled() {
+                    c.dock.height = (had > 0.0).then_some(had);
+                } else if drag.dy != 0.0 {
+                    c.dock.height = Some((from + way * drag.dy).max(LOWEST));
+                }
+                c.dock.sizing = drag.phase == Phase::Move;
+                if !c.dock.sizing {
+                    c.dock.save_height(c.presets.prefs_mut());
+                }
+            })
+            .on_double_press(|c: &mut Canvas, _: &mut Tx| usual_height(c))
+            .on_key(move |c: &mut Canvas, key: &KeyEvent, _: &mut Tx| {
+                let by = match key.key {
+                    Key::Up => -STEP,
+                    Key::Down => STEP,
+                    _ => return false,
+                };
+                c.dock.height = Some((high + by * way.signum()).max(LOWEST));
+                c.dock.save_height(c.presets.prefs_mut());
+                true
+            })
+            .child(el().size(36.0, 3.0).radius(1.5).fill(t.ink.alpha(0.18))),
+    )
 }
 
 /// Brings the `order`th row of the settings to rest once the tray has opened around it.
@@ -321,10 +392,20 @@ fn content(c: &Canvas, [width, height]: [f32; 2]) -> El {
     let tools = c.shown();
     let query = c.dock.search.text.trim();
     let mut sections: Vec<(&'static str, Vec<&'static Field>)> = Vec::new();
+    let mut pinned: Vec<&'static Field> = Vec::new();
     for field in c.tables(tool) {
         // What Math does and its mode have their place over everything else.
         let mode = matches!(field.id, SIDE | MODE);
         if mode || !(field.shown)(&tools) || !field.finds(query) {
+            continue;
+        }
+        // A search shows each setting where it belongs.
+        if query.is_empty()
+            && features::places::has("pin-")
+            && can_pin(field)
+            && c.dock.pinned(tool, field.id)
+        {
+            pinned.push(field);
             continue;
         }
         match sections
@@ -335,7 +416,7 @@ fn content(c: &Canvas, [width, height]: [f32; 2]) -> El {
             None => sections.push((field.section, vec![field])),
         }
     }
-    let nothing = sections.is_empty().then(|| {
+    let nothing = (sections.is_empty() && pinned.is_empty()).then(|| {
         // Without its features the Selector has nothing until something is selected.
         let why = if query.is_empty() {
             tr!("toolbar.panel.nothing_to_set_yet").to_owned()
@@ -344,6 +425,12 @@ fn content(c: &Canvas, [width, height]: [f32; 2]) -> El {
         };
         words(why, 12.5, t.quiet).wrap().key("no-setting")
     });
+    // A search shows every section unfolded, so there is nothing to fold then.
+    let titles: Vec<&'static str> = if query.is_empty() {
+        sections.iter().map(|(title, _)| *title).collect()
+    } else {
+        Vec::new()
+    };
     let sections = sections
         .into_iter()
         .enumerate()
@@ -376,6 +463,9 @@ fn content(c: &Canvas, [width, height]: [f32; 2]) -> El {
                 .children((tool == Tool::Math).then(|| arrive(modes(c, &tools, inner), 1, c)))
                 .child(arrive(preview(c, tool, &tools, inner), 1, c))
                 .children(styles.then(|| arrive(presets(c, tool, inner), 2, c)))
+                .children((!pinned.is_empty()).then(|| {
+                    arrive(pinned_card(c, tool, &pinned, &tools, inner), 3, c)
+                }))
                 .children(sections)
                 .children(nothing),
         );
@@ -385,7 +475,7 @@ fn content(c: &Canvas, [width, height]: [f32; 2]) -> El {
         .label(tr!("palette.entries.name_settings", name = tool.name()))
         .size(width, height)
         .on_escape(escape)
-        .child(arrive(header(c, tool, width), 0, c))
+        .child(arrive(header(c, tool, titles, width), 0, c))
         .child(
             el().size(width, height - HEADER)
                 .clip_rounded(0.0)
@@ -393,9 +483,10 @@ fn content(c: &Canvas, [width, height]: [f32; 2]) -> El {
         )
 }
 
-fn header(c: &Canvas, tool: Tool, width: f32) -> El {
+fn header(c: &Canvas, tool: Tool, titles: Vec<&'static str>, width: f32) -> El {
     let t = c.theme();
     let clear = !c.dock.search.text.is_empty();
+    let reset_room = if c.dock.set_height().is_some() { 39.0 } else { 0.0 };
     row()
         .size(width, HEADER)
         .px(PAD)
@@ -403,16 +494,18 @@ fn header(c: &Canvas, tool: Tool, width: f32) -> El {
         .items_center()
         .child(line_icon(icons::tool(tool), 17.0, t.icon))
         // Beside an upright bar in a narrow window there is room for the search only.
-        .children((width >= 230.0).then(|| {
+        .children((width >= 270.0 + reset_room).then(|| {
             rune::text(tool.name())
                 .font(TextStyle::new(14.0, 580.0))
                 .color(t.ink)
                 .role("heading")
         }))
         .child(el().grow(1.0))
+        .children(c.dock.set_height().map(|_| reset_height(c)))
+        .children((!titles.is_empty() && features::places::has("panel-fold-all")).then(|| fold_all(c, tool, titles)))
         .child(
             row()
-                .size((width * 0.36).clamp(110.0, 220.0).min(width - 104.0), 30.0)
+                .size((width * 0.36).clamp(110.0, 220.0).min(width - 143.0 - reset_room), 30.0)
                 .px(9.0)
                 .gap(7.0)
                 .items_center()
@@ -467,6 +560,84 @@ fn header(c: &Canvas, tool: Tool, width: f32) -> El {
         )
 }
 
+fn usual_height(c: &mut Canvas) {
+    c.dock.height = None;
+    c.dock.save_height(c.presets.prefs_mut());
+}
+
+/// The button that goes back to the usual height.
+fn reset_height(c: &Canvas) -> El {
+    let t = c.theme();
+    let words = tr!("toolbar.panel.reset_height");
+    pressable("panel-reset-height", words, t, |c, _| usual_height(c))
+    .size(30.0, 30.0)
+    .center()
+    .radius(RADIUS)
+    .help(words)
+    .press_scale(0.88)
+    .press_motion(PRESS, RELEASE)
+    .transition(Transition::opacity().paced(SHOW, CLOSE))
+    .child(line_icon(RESET, 14.0, t.icon))
+}
+
+/// Unfolds every section if one is folded, and folds them all otherwise.
+fn fold_all(c: &Canvas, tool: Tool, titles: Vec<&'static str>) -> El {
+    let t = c.theme();
+    let folded = titles.iter().any(|title| !c.dock.unfolded(tool, title));
+    let (words, sign) = if folded {
+        (tr!("features.expand_all"), UNFOLD_ALL)
+    } else {
+        (tr!("features.collapse_all"), FOLD_ALL)
+    };
+    pressable("panel-fold-all", words, t, move |c, _| {
+        c.dock.unfold(tool, None);
+        if folded {
+            c.dock.unfold_too(tool, &titles);
+        }
+        c.dock.save_sections(c.presets.prefs_mut());
+    })
+    .size(30.0, 30.0)
+    .center()
+    .radius(RADIUS)
+    .help(words)
+    .press_scale(0.88)
+    .press_motion(PRESS, RELEASE)
+    .child(line_icon(sign, 17.0, t.icon))
+}
+
+/// Whether a setting has a control of its own that can stand at the top.
+pub(super) fn can_pin(field: &Field) -> bool {
+    !matches!(field.control, Control::Mark | Control::Actions | Control::Shapes)
+}
+
+/// The settings the user pinned, which are always in sight.
+fn pinned_card(c: &Canvas, tool: Tool, fields: &[&'static Field], tools: &Tools, width: f32) -> El {
+    let t = c.theme();
+    let width = width - 14.0;
+    let half = if width >= 440.0 {
+        ((width - GAP) / 2.0).floor()
+    } else {
+        width
+    };
+    let fields = fields.iter().map(|&field| {
+        let width = if controls::wide(field) { width } else { half };
+        controls::pinnable(c, tool, field, tools, width)
+    });
+    col()
+        .key("pinned")
+        .role("group")
+        .label(tr!("toolbar.panel.pinned"))
+        .w(width + 14.0)
+        .px(7.0)
+        .py(8.0)
+        .gap(8.0)
+        .radius(RADIUS)
+        .fill(t.ink.alpha(0.04))
+        .border(1.0, hairline(t))
+        .child(words(tr!("toolbar.panel.pinned"), 12.5, t.ink))
+        .child(row().w(width).flex_wrap().gap(GAP).children(fields))
+}
+
 /// Escape folds an open list of fonts first, then closes the panel.
 pub fn escape(c: &mut Canvas, tx: &mut Tx) {
     match c.dock.fonts.take() {
@@ -494,13 +665,29 @@ pub fn section(
     width: f32,
 ) -> El {
     let t = c.theme();
-    let changed = fields.iter().filter(|f| f.changed(tools)).count();
+    // The card's border and padding take their room from what is in it.
+    let [across, width] = [width - 2.0, width - 14.0];
+    let altered: Vec<&'static Field> = fields
+        .iter()
+        .filter(|f| !matches!(f.control, Control::Actions) && f.changed(tools))
+        .copied()
+        .collect();
+    let changed = altered.len();
+    let resets = changed > 0 && features::places::has("reset-section-");
+    let reset_room = if resets { 26.0 } else { 0.0 };
     let head = pressable(
         format!("section-{title}"),
         crate::interface::i18n::label(title),
         t,
         move |c, tx| {
-            c.dock.unfold(tool, (!open).then_some(title));
+            if open {
+                c.dock.fold(tool, title);
+            } else if c.dock.several_unfolded(tool) {
+                c.dock.unfold_too(tool, &[title]);
+            } else {
+                c.dock.unfold(tool, Some(title));
+            }
+            c.dock.save_sections(c.presets.prefs_mut());
             if !open {
                 // Where it is changes as another one folds.
                 tx.scroll_into_view(format!("section-{title}"));
@@ -508,7 +695,7 @@ pub fn section(
         },
     )
     .expanded(open)
-    .size(width, 30.0)
+    .size(across - reset_room, 30.0)
     .px(6.0)
     .gap(7.0)
     .radius(RADIUS)
@@ -517,6 +704,7 @@ pub fn section(
             .rotate(if open { 0.0 } else { -PI / 2.0 })
             .rotate_motion(FOLD),
     )
+    .child(line_icon(section_icons::of(title), 14.0, t.icon))
     .child(
         rune::text(crate::interface::i18n::label(title))
             .font(TextStyle::new(12.5, 560.0))
@@ -532,6 +720,22 @@ pub fn section(
         )
         .key("changed")
     }));
+    let reset = resets.then(|| {
+        let name = crate::interface::i18n::label(title);
+        let words = tr!("settings.rows.reset_name", name = name);
+        pressable(format!("reset-section-{title}"), words, t, move |c, _| {
+            for field in &altered {
+                c.reset_field(field);
+            }
+        })
+        .size(22.0, 22.0)
+        .center()
+        .radius(6.0)
+        .help(tr!("settings.rows.reset_name", name = name))
+        .transition(Transition::opacity().paced(SHOW, CLOSE))
+        .child(line_icon(RESET, 12.0, t.quiet))
+    });
+    let head = row().w(across).items_center().child(head).children(reset);
     let half = if width >= 440.0 {
         ((width - GAP) / 2.0).floor()
     } else {
@@ -559,7 +763,11 @@ pub fn section(
                         }
                         [field, ..] => {
                             let width = if controls::wide(field) { width } else { half };
-                            controls::view(c, field, tools, width)
+                            if is_open(c) && features::places::has("pin-") && can_pin(field) {
+                                controls::pinnable(c, tool, field, tools, width)
+                            } else {
+                                controls::view(c, field, tools, width)
+                            }
                         }
                         [] => el(),
                     }),
@@ -567,7 +775,10 @@ pub fn section(
     });
     col()
         .key(format!("group-{title}"))
-        .w(width)
+        .w(across + 2.0)
+        .radius(RADIUS)
+        .fill(t.ink.alpha(0.04))
+        .border(1.0, hairline(t))
         .transition(
             Transition::offset(0.0, 14.0)
                 .combined(Transition::opacity())
@@ -578,7 +789,8 @@ pub fn section(
         .child(
             col()
                 .key("fold")
-                .w(width)
+                .w(across)
+                .px(6.0)
                 .animated_height_auto(open, FOLD)
                 .children(content),
         )

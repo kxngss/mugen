@@ -45,7 +45,9 @@ pub fn pose(full: Edges, middle: [f32; 2], open: f32) -> (Edges, u8) {
 }
 
 #[cfg(windows)]
-pub use win::{claim, close_request, collapse, created, hwnd, is_closing, place, watch_shutdown};
+pub use win::{
+    claim, close_request, collapse, created, hwnd, is_closing, keep_on_top, place, watch_shutdown,
+};
 
 #[cfg(windows)]
 mod win {
@@ -177,6 +179,23 @@ mod win {
 
     pub fn created(window: &WindowHandle, layer: &OverlayHandle<Intro>) {
         *WINDOW.lock().unwrap_or_else(|e| e.into_inner()) = Some((window.clone(), layer.clone()));
+    }
+
+    /// Keeps the window above all others, or lets it be covered again.
+    pub fn keep_on_top(on: bool) {
+        /// HWND_TOPMOST and HWND_NOTOPMOST.
+        const ABOVE: [isize; 2] = [-2, -1];
+        /// SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+        const STAY: u32 = 0x0001 | 0x0002 | 0x0010;
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn SetWindowPos(w: isize, after: isize, x: i32, y: i32, cx: i32, cy: i32, f: u32) -> i32;
+        }
+        let window = WINDOW.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if let Some(id) = window.and_then(|(window, _)| hwnd(&window)) {
+            // SAFETY: the handle is the app's own window, and no pointers are passed.
+            unsafe { SetWindowPos(id, ABOVE[usize::from(on)], 0, 0, 0, 0, STAY) };
+        }
     }
 
     /// Where a window's client area is, and the screen it is on.

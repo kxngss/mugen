@@ -6,6 +6,7 @@ use crate::interface::color_wheel::Hsv;
 use crate::interface::layout::Edge;
 use crate::tools::{Tool, Value};
 use rune::TextEdit;
+use crate::app::features::Part;
 use rune::prefs::Prefs;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,8 +104,9 @@ pub struct Dock {
     /// How often it opened. Opened again while it folds, it brings new settings, and the ones on
     /// their way out go on leaving.
     pub times: u32,
-    /// The section that is unfolded, by tool and title. Another one folds it.
-    section: Option<String>,
+    /// The sections that are unfolded, by tool and title. Another one folds the one there is, but
+    /// where all were unfolded at once they stay.
+    sections: Vec<String>,
     pub search: TextEdit,
     pub shape_search: TextEdit,
     /// The colour setting whose picker is open.
@@ -122,9 +124,37 @@ pub struct Dock {
     /// A setting's value when a drag of its control began.
     pub held: Option<Value>,
     pub lift: Option<Lift>,
+    /// How high the user has made the panel of a tool's settings, if they have.
+    pub height: Option<f32>,
+    /// Whether that is being dragged, for which the bar follows at once.
+    pub sizing: bool,
+    /// What a trackpad has turned over a tool that is not a whole step yet.
+    pub scrolled: f32,
+    /// The colours used last, the newest first.
+    pub recent: Vec<u32>,
+    /// Whether the next click on the board takes a colour.
+    pub dropping: bool,
+    /// Whether the small picture of the page shows.
+    pub minimap: bool,
+    /// Where the user moved it to, and where it was when it was taken hold of.
+    pub minimap_at: Option<[f32; 2]>,
+    pub minimap_grip: [f32; 2],
+    /// Its zoom and origin while the view is being dragged on it.
+    pub minimap_fit: Option<(f64, [f64; 2])>,
+    /// The settings pinned to the top of their tool's panel, by tool and id.
+    pins: Vec<String>,
 }
 
 type Stored = (Vec<(String, bool)>, f64, bool);
+/// Where the height of the panel is kept. Zero stands for the usual one.
+const HEIGHT: &str = "bar-panel-height";
+const SECTIONS: &str = "bar-panel-sections";
+const PINS: &str = "bar-panel-pins";
+const RECENT: &str = "bar-recent-colors";
+const MINIMAP: &str = "bar-minimap";
+const MINIMAP_AT: &str = "bar-minimap-at";
+/// How many colours are remembered.
+const COLORS: usize = 8;
 
 impl Dock {
     pub fn read(prefs: &Prefs) -> Self {
@@ -158,7 +188,7 @@ impl Dock {
             open: false,
             waits: 0,
             times: 0,
-            section: None,
+            sections: prefs.get(SECTIONS).unwrap_or_default(),
             search: TextEdit::default(),
             shape_search: TextEdit::default(),
             color: None,
@@ -170,6 +200,16 @@ impl Dock {
             naming: None,
             held: None,
             lift: None,
+            height: prefs.get::<f64>(HEIGHT).map(|height| height as f32).filter(|h| *h > 0.0),
+            sizing: false,
+            scrolled: 0.0,
+            recent: prefs.get(RECENT).unwrap_or_default(),
+            dropping: false,
+            minimap: prefs.get(MINIMAP).unwrap_or(true),
+            minimap_at: prefs.get(MINIMAP_AT),
+            minimap_grip: [0.0; 2],
+            minimap_fit: None,
+            pins: prefs.get(PINS).unwrap_or_default(),
         }
     }
 
@@ -178,6 +218,51 @@ impl Dock {
         let items = self.items.iter().map(|(item, shown)| (item.id(), *shown));
         let stored: Stored = (items.collect(), self.size as f64, self.labels);
         let _ = prefs.set("bar", &stored);
+    }
+
+    pub fn save_height(&self, prefs: &mut Prefs) {
+        let _ = prefs.set(HEIGHT, &f64::from(self.height.unwrap_or(0.0)));
+    }
+
+    /// The height the user gave the panel, while that is on.
+    pub fn set_height(&self) -> Option<f32> {
+        self.height.filter(|_| Part::PanelHeight.is_on())
+    }
+
+    pub fn remember_color(&mut self, rgb: u32, prefs: &mut Prefs) {
+        self.recent.retain(|one| *one != rgb);
+        self.recent.insert(0, rgb);
+        self.recent.truncate(COLORS);
+        let _ = prefs.set(RECENT, &self.recent);
+    }
+
+    pub fn show_minimap(&mut self, on: bool, prefs: &mut Prefs) {
+        self.minimap = on;
+        let _ = prefs.set(MINIMAP, &on);
+    }
+
+    pub fn keep_minimap_at(&mut self, prefs: &mut Prefs) {
+        if let Some(at) = self.minimap_at {
+            let _ = prefs.set(MINIMAP_AT, &at);
+        }
+    }
+
+    pub fn save_sections(&self, prefs: &mut Prefs) {
+        let _ = prefs.set(SECTIONS, &self.sections);
+    }
+
+    pub fn pinned(&self, tool: Tool, id: &str) -> bool {
+        self.pins.contains(&format!("{}/{id}", tool.key()))
+    }
+
+    pub fn pin(&mut self, tool: Tool, id: &str, prefs: &mut Prefs) {
+        let name = format!("{}/{id}", tool.key());
+        let had = self.pins.len();
+        self.pins.retain(|one| *one != name);
+        if self.pins.len() == had {
+            self.pins.push(name);
+        }
+        let _ = prefs.set(PINS, &self.pins);
     }
 
     /// Puts the items back as they come.
@@ -248,18 +333,39 @@ impl Dock {
     }
 
     pub fn unfolded(&self, tool: Tool, section: &str) -> bool {
-        self.section == Some(format!("{}/{section}", tool.key()))
+        self.sections.contains(&format!("{}/{section}", tool.key()))
     }
 
     /// Unfolds a section in place of the one that is, or folds them all.
     pub fn unfold(&mut self, tool: Tool, section: Option<&str>) {
-        self.section = section.map(|section| format!("{}/{section}", tool.key()));
+        let own = format!("{}/", tool.key());
+        self.sections.retain(|one| !one.starts_with(&own));
+        self.unfold_too(tool, section.as_slice());
+    }
+
+    /// Unfolds sections beside those that are.
+    pub fn unfold_too(&mut self, tool: Tool, sections: &[&str]) {
+        let names = sections.iter().map(|section| format!("{}/{section}", tool.key()));
+        self.sections.extend(names);
+    }
+
+    pub fn fold(&mut self, tool: Tool, section: &str) {
+        let name = format!("{}/{section}", tool.key());
+        self.sections.retain(|one| *one != name);
+    }
+
+    /// Whether more than one is unfolded, which only unfolding all brings about.
+    pub fn several_unfolded(&self, tool: Tool) -> bool {
+        let own = format!("{}/", tool.key());
+        self.sections.iter().filter(|one| one.starts_with(&own)).count() > 1
     }
 
     /// Lets go of what belongs to an open menu.
     pub fn close(&mut self) {
         self.open = false;
-        self.section = None;
+        if !Part::KeepSections.is_on() {
+            self.sections.clear();
+        }
         self.color = None;
         self.fonts = None;
         self.typing = None;

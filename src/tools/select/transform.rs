@@ -367,6 +367,10 @@ pub fn snap(c: &mut Canvas, rect: [f64; 4], on: [bool; 2], mods: Mods) -> [f64; 
     let cell = c.paper().cell;
     let mut by = [0.0; 2];
     let mut found = Vec::new();
+    let mut gaps = Vec::new();
+    // A corner or an edge being pulled comes as a point, which has no room beside it to match.
+    let point = rect[0] == rect[2] && rect[1] == rect[3];
+    let spaced = set.snap && !point && crate::app::features::Part::EvenSpacing.is_on();
     for i in (0..2).filter(|&i| on[i]) {
         let own = [rect[i], (rect[i] + rect[i + 2]) / 2.0, rect[i + 2]];
         let best = targets
@@ -375,7 +379,14 @@ pub fn snap(c: &mut Canvas, rect: [f64; 4], on: [bool; 2], mods: Mods) -> [f64; 
             .flat_map(|(line, t)| own.map(|v| (line - v, line, t)))
             .filter(|(away, ..)| away.abs() <= reach)
             .min_by(|a, b| a.0.abs().total_cmp(&b.0.abs()));
-        if let Some((away, line, target)) = best {
+        let even = spaced
+            .then(|| evenly(rect, &targets, i, reach))
+            .flatten()
+            .filter(|(away, _)| best.is_none_or(|best| away.abs() < best.0.abs()));
+        if let Some((away, lines)) = even {
+            by[i] = away;
+            gaps.extend(lines);
+        } else if let Some((away, line, target)) = best {
             by[i] = away;
             found.push((i, line, target));
         } else if grid && cell[i] > 0.0 {
@@ -401,8 +412,73 @@ pub fn snap(c: &mut Canvas, rect: [f64; 4], on: [bool; 2], mods: Mods) -> [f64; 
                 }
             })
             .collect();
+        c.guides.extend(gaps);
     }
     by
+}
+
+/// How far along axis `i` to move a box so that the room beside it matches: the same on both
+/// sides between two neighbors, or the same as between the two before or after it. With it, a
+/// line across each of the matching gaps.
+// shortcut: tries every pair in the same row. Sort by position if large boards drag slowly.
+fn evenly(
+    rect: [f64; 4],
+    others: &[[f64; 4]],
+    i: usize,
+    reach: f64,
+) -> Option<(f64, [[[f64; 2]; 2]; 2])> {
+    let j = 1 - i;
+    let size = rect[i + 2] - rect[i];
+    let row: Vec<&[f64; 4]> = others
+        .iter()
+        .filter(|o| o[j] < rect[j + 2] && o[j + 2] > rect[j])
+        .collect();
+    let level = (rect[j] + rect[j + 2]) / 2.0;
+    let line = |from: f64, to: f64| {
+        if i == 0 {
+            [[from, level], [to, level]]
+        } else {
+            [[level, from], [level, to]]
+        }
+    };
+    let mut best: Option<(f64, [[[f64; 2]; 2]; 2])> = None;
+    for a in &row {
+        for b in &row {
+            let gap = b[i] - a[i + 2];
+            if gap < 0.0 {
+                continue;
+            }
+            // Whether nothing lies between two places. What goes around both boxes does not count.
+            let clear = |from: f64, to: f64| {
+                !row.iter().any(|o| {
+                    let around = o[i] <= a[i] && o[i + 2] >= b[i + 2];
+                    o[i] < to && o[i + 2] > from && !around
+                })
+            };
+            // Where the box would begin, and the gaps that then match.
+            let middle = (a[i + 2] + b[i] - size) / 2.0;
+            let after = b[i + 2] + gap;
+            let before = a[i] - gap - size;
+            let places = [
+                (gap >= size).then(|| {
+                    (middle, [line(a[i + 2], middle), line(middle + size, b[i])])
+                }),
+                Some((after, [line(a[i + 2], b[i]), line(b[i + 2], after)])),
+                Some((before, [line(before + size, a[i]), line(a[i + 2], b[i])])),
+            ];
+            for (at, lines) in places.into_iter().flatten() {
+                let away = at - rect[i];
+                if away.abs() <= reach
+                    && best.is_none_or(|best| away.abs() < best.0.abs())
+                    && clear(a[i + 2], b[i])
+                    && lines.iter().all(|[from, to]| clear(from[i], to[i]))
+                {
+                    best = Some((away, lines));
+                }
+            }
+        }
+    }
+    best
 }
 
 /// Moves the selection by arrow keys. Presses in a row are steps of their own.
@@ -422,4 +498,28 @@ pub fn nudge(c: &mut Canvas, way: [f64; 2], big: bool) -> bool {
     });
     c.commit_objects(list);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::evenly;
+
+    #[test]
+    fn a_box_snaps_midway_between_two_and_after_them() {
+        let others = [[0.0, 0.0, 10.0, 10.0], [50.0, 0.0, 60.0, 10.0]];
+        let midway = evenly([23.0, 0.0, 33.0, 10.0], &others, 0, 4.0).unwrap();
+        assert_eq!(midway.0, 2.0);
+        let after = evenly([98.0, 0.0, 108.0, 10.0], &others, 0, 4.0).unwrap();
+        assert_eq!(after.0, 2.0);
+        assert!(evenly([23.0, 40.0, 33.0, 50.0], &others, 0, 4.0).is_none());
+    }
+
+    #[test]
+    fn a_gap_with_something_in_it_is_not_matched_but_a_box_around_all_is_no_hindrance() {
+        let mut others = vec![[0.0, 0.0, 10.0, 10.0], [50.0, 0.0, 60.0, 10.0]];
+        others.push([-20.0, -20.0, 200.0, 40.0]);
+        assert!(evenly([23.0, 0.0, 33.0, 10.0], &others, 0, 4.0).is_some());
+        others.push([26.0, 0.0, 29.0, 10.0]);
+        assert!(evenly([23.0, 0.0, 33.0, 10.0], &others, 0, 4.0).is_none());
+    }
 }

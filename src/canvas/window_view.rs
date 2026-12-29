@@ -1,6 +1,10 @@
 //! Composes the window: the board, the controls around it and the dialogs over it, and hands
 //! pointer input to them.
 
+use super::minimap;
+use crate::app::features::owners::Owned;
+use crate::commands::key_bindings::Command;
+use crate::tools::eyedropper;
 use super::Canvas;
 use super::DragMode;
 use super::board_drawing::{coming, inside, overlays, stacked};
@@ -176,6 +180,11 @@ pub fn window(canvas: &Canvas, cx: &mut Cx<Canvas>) -> El {
         .on_drag(|canvas: &mut Canvas, drag: &mut Drag, tx: &mut Tx| {
             if drag.phase == Phase::Down {
                 canvas.turn_to([drag.x, drag.y]);
+                if canvas.dock.dropping && tx.button() == PointerButton::Primary {
+                    canvas.drag_mode = None;
+                    eyedropper::take(canvas, [drag.x, drag.y]);
+                    return;
+                }
             }
             // With settings open, a press on the board only puts them away.
             if drag.phase == Phase::Down
@@ -284,15 +293,19 @@ pub fn window(canvas: &Canvas, cx: &mut Cx<Canvas>) -> El {
             } else if pans {
                 canvas.wheel_by(at, [(wheel.dx * by).into(), (wheel.dy * by).into(), 0.0]);
             } else {
-                let speed = f64::from(way) * app_settings::get(Set::WheelSpeed);
-                canvas.wheel_by(at, [0.0, 0.0, f64::from(wheel.dy) * WHEEL_ZOOM * speed]);
+                if !(canvas.aids.zoom_locked && crate::app::features::Part::LockZoom.is_on()) {
+                    let speed = f64::from(way) * app_settings::get(Set::WheelSpeed);
+                    canvas.wheel_by(at, [0.0, 0.0, f64::from(wheel.dy) * WHEEL_ZOOM * speed]);
+                }
             }
             true
         })
         .on_magnify(|canvas: &mut Canvas, pinch: MagnifyEvent, _: &mut Tx| {
             let by = f64::from(pinch.delta) * app_settings::get(Set::PinchSpeed);
             canvas.turn_to([pinch.x, pinch.y]);
-            canvas.zoom_at([pinch.x, pinch.y], (1.0 + by).max(0.05));
+            if !(canvas.aids.zoom_locked && crate::app::features::Part::LockZoom.is_on()) {
+                canvas.zoom_at([pinch.x, pinch.y], (1.0 + by).max(0.05));
+            }
             true
         });
 
@@ -315,7 +328,7 @@ pub fn window(canvas: &Canvas, cx: &mut Cx<Canvas>) -> El {
     let corner = places.pages.corner;
     let [out_x, out_y] = places.bar.edge.out();
     // The layers make way for a toolbar that grows over their place.
-    let grown = toolbar::panel::is_grown(canvas).then(|| toolbar::panel::rect(size, &places.bar));
+    let grown = toolbar::panel::is_grown(canvas).then(|| toolbar::panel::rect(size, &places.bar, canvas.dock.set_height()));
     let layers = crate::pages::layers::panel::placement::spot(canvas, size)
         .filter(|_| bars)
         .filter(|spot| grown.is_none_or(|grown| !layout::overlap(grown, spot.rect)));
@@ -370,6 +383,7 @@ pub fn window(canvas: &Canvas, cx: &mut Cx<Canvas>) -> El {
             )
             .modal_exempt(trapped),
         )
+        .children(if bars { super::helpers::ruler(canvas, size) } else { Vec::new() })
         .children(bars.then(|| {
             // Another edge is another bar: it leaves over the one and comes in over the other.
             chrome(
@@ -403,6 +417,17 @@ pub fn window(canvas: &Canvas, cx: &mut Cx<Canvas>) -> El {
                     )
                 }),
         )
+        // Over the layers panel, so that it stays in reach wherever it is moved.
+        .children((canvas.dock.minimap && Command::Minimap.allowed() && !open && !alone).then(|| {
+            let [x, y] = minimap::place(canvas, size);
+            el().absolute(x, y).child(minimap::view(canvas))
+        }))
+        .children(if open || alone {
+            Vec::new()
+        } else {
+            let [x, y] = minimap::place(canvas, size);
+            super::helpers::views(canvas, [x + 192.0, y + 132.0])
+        })
         .children(pages_bar::menu(canvas))
         .children(layers.map_or_else(Vec::new, |_| crate::pages::layers::panel::menu::menu(canvas)))
         .children(

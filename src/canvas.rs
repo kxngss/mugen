@@ -7,6 +7,8 @@ pub(crate) mod camera;
 pub mod crowd_test;
 mod cursors;
 pub(crate) mod frame_loop;
+pub mod helpers;
+pub mod minimap;
 mod history;
 pub(crate) mod notices;
 mod page_content;
@@ -179,6 +181,8 @@ pub struct Canvas {
     /// When the theme last moved towards the page it is made for.
     tinted: Option<f64>,
     tool: Tool,
+    /// The one that was picked before it.
+    pub(crate) previous: Tool,
     /// Space is down, lending the Hand.
     space: bool,
     /// The key that did it, wherever it is on the keyboard.
@@ -257,6 +261,9 @@ pub struct Canvas {
     pub palette: Option<crate::commands::command_palette::Palette>,
     /// Whether a picture of the page is being taken for the printer.
     pub printing: bool,
+    /// The part of the board being pictured, if it is not the whole page.
+    pub printing_part: Option<[f64; 4]>,
+    pub aids: helpers::Aids,
     /// Whether the window was maximized, and its size, as last laid out.
     frame: Option<(bool, [f32; 2])>,
     /// Window size and reduced motion as last drawn, which key handlers cannot ask for.
@@ -322,7 +329,7 @@ impl Canvas {
             split: None,
             settings: None,
             app_settings: None,
-            app_shell: Default::default(),
+            app_shell: interface::dialog_frame::Shell::read(presets.prefs()),
             export: None,
             export_shell: Default::default(),
             import: None,
@@ -343,6 +350,7 @@ impl Canvas {
             theme: Theme::default(),
             tinted: None,
             tool: Tool::ALL[app_settings::pick(Set::FirstTool)],
+            previous: Tool::ALL[app_settings::pick(Set::FirstTool)],
             space: false,
             lent: None,
             drag_mode: None,
@@ -386,6 +394,8 @@ impl Canvas {
             find: None,
             palette: None,
             printing: false,
+            printing_part: None,
+            aids: Default::default(),
             frame: None,
             painted: Cell::new(false),
             boxes: Default::default(),
@@ -609,6 +619,8 @@ impl Canvas {
         self.loading.clear();
         crate::audio::player::forget();
         self.cropping = None;
+        self.aids.forget();
+        crate::tools::eyedropper::stop(self);
         self.selection.clear();
         self.done.clear();
         self.undone.clear();
@@ -739,6 +751,7 @@ pub fn theme(&self) -> &Theme {
     /// Picks a tool. It also ends a Space hold, so a lost key release can never stick.
     pub fn set_tool(&mut self, tool: Tool) {
         self.space = false;
+        crate::tools::eyedropper::stop(self);
         if tool == self.tool {
             return;
         }
@@ -749,6 +762,7 @@ pub fn theme(&self) -> &Theme {
         }
         self.settle_tools();
         self.selection.clear();
+        self.previous = self.tool;
         self.tool = tool;
     }
 

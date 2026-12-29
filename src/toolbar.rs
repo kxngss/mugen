@@ -8,6 +8,9 @@ pub mod panel;
 mod picker;
 pub(crate) mod props;
 
+use crate::app::features;
+use crate::tools::{Control, Value};
+use rune::WheelEvent;
 use crate::commands;
 use crate::interface::icons;
 use crate::interface::icons::line_icon;
@@ -29,7 +32,7 @@ use crate::interface::theme::Theme;
 use crate::pages::pages_bar::{self, reveal_active};
 use crate::tools::Tool;
 use dock::{Item, Plan, SEPARATOR};
-use rune::{
+use rune::{Anim, 
     Color, Cursor, Drag, El, FocusGroupAxis, HasPopup, Orientation, PointerButton, Shadow,
     TextStyle, Transition, Tx, col, el, row, text,
 };
@@ -51,7 +54,7 @@ fn held(stack: El, edge: Edge) -> El {
 
 /// Whether the bar has grown over the place of the pages bar, which then makes way.
 pub fn covers_pages(canvas: &Canvas, places: &Places, viewport: (f32, f32)) -> bool {
-    let grown = || panel::rect(viewport, &places.bar);
+    let grown = || panel::rect(viewport, &places.bar, canvas.dock.set_height());
     panel::is_grown(canvas)
         && places.crowded(grown(), pages_bar::list(canvas, &places.pages), viewport)
 }
@@ -71,9 +74,9 @@ pub fn view(canvas: &Canvas, viewport: (f32, f32)) -> El {
     let plan = layout::of(canvas, viewport).bar;
     let edge = plan.edge;
     let open = panel::is_grown(canvas);
-    let grown = panel::size(viewport, &plan);
+    let grown = panel::size(viewport, &plan, canvas.dock.set_height());
     let [_, _, width, height] = if open {
-        panel::rect(viewport, &plan)
+        panel::rect(viewport, &plan, canvas.dock.set_height())
     } else {
         plan.rect()
     };
@@ -87,7 +90,8 @@ pub fn view(canvas: &Canvas, viewport: (f32, f32)) -> El {
     let surface = held(surfaces::floating(col(), 24.0, theme), edge)
         .key("toolbar-surface")
         .animated_width(width, motion)
-        .animated_height(height, motion)
+        // A dragged edge stays under the pointer.
+        .animated_height(height, if canvas.dock.sizing { Anim::INSTANT } else { motion.into() })
         .corners(plan.corners)
         .cursor(dress(Cursor::Default))
         .hit()
@@ -409,6 +413,19 @@ fn tool_button(canvas: &Canvas, tool: Tool, to: Option<[f32; 2]>, plan: &Plan) -
             .expanded(grown)
             .on_secondary_press(move |c: &mut Canvas, _, _: &mut Tx| panel::toggle(c, tool))
             .on_long_press(move |c: &mut Canvas, _, _: &mut Tx| panel::toggle(c, tool))
+            .on_wheel(move |c: &mut Canvas, wheel: WheelEvent, _: &mut Tx| {
+                if !features::places::has("tool-scroll") {
+                    return false;
+                }
+                // A notch is a step. A trackpad sends many small turns, which add up to one.
+                c.dock.scrolled += if wheel.precise { wheel.dy / 40.0 } else { wheel.dy.signum() };
+                let steps = c.dock.scrolled.trunc();
+                c.dock.scrolled -= steps;
+                if steps != 0.0 {
+                    resize(c, tool, f64::from(steps));
+                }
+                true
+            })
     } else {
         button
     };
@@ -422,6 +439,27 @@ fn tool_button(canvas: &Canvas, tool: Tool, to: Option<[f32; 2]>, plan: &Plan) -
             .help_row(tr!("tools.laser.hold_to_draw_ink_that_fades"))
             .help_row(tr!("toolbar.right_click_for_settings")),
         _ => button.help_row(tr!("toolbar.right_click_for_settings")),
+    }
+}
+
+/// Makes what `tool` draws larger by `steps`, or smaller below zero, and says how large it is.
+pub fn resize(c: &mut Canvas, tool: Tool, steps: f64) {
+    let shown = c.shown();
+    let sized = c.tables(tool).into_iter().find_map(|field| {
+        let size = field.label == "Size" && (field.shown)(&shown);
+        match (size, field.control, (field.get)(&shown)) {
+            (true, Control::Slider { step, .. }, Value::Num(now)) => Some((field, step, now)),
+            _ => None,
+        }
+    });
+    let Some((field, step, now)) = sized else {
+        return;
+    };
+    // A tenth at a time, and never less than the slider's own step.
+    c.set_tool_value(field, &Value::Num(now + steps * (now * 0.1).max(step)));
+    c.settle_tools();
+    if let Value::Num(size) = (field.get)(&c.shown()) {
+        c.say(tr!("toolbar.size_is", name = tool.name(), size = size));
     }
 }
 

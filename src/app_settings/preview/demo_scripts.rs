@@ -36,6 +36,8 @@ pub enum Spot {
     Find(fn(&Canvas) -> String),
     /// Where this place of the page is in the window.
     World(f64, f64),
+    /// Where this place of the page is on the minimap.
+    Minimap(f64, f64),
     /// Points from the middle of the window.
     Middle(f32, f32),
     /// Shares of the window.

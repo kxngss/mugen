@@ -1,6 +1,7 @@
 //! What keys do: open dialogs and editors come first, then the commands of the board, and tools
 //! that are held for a moment.
 
+use crate::tools::eyedropper;
 use crate::app::features::owners::Owned;
 use crate::app_settings::{self, Set, window};
 use crate::canvas::{Canvas, Tool};
@@ -121,12 +122,16 @@ pub fn press(c: &mut Canvas, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
-/// Escape ends one thing at a time: a gesture, the laser's ink, a crop, a formula, a search, the bar's settings, the
+/// Escape ends one thing at a time: a gesture, the eyedropper, the laser's ink, a crop, a formula, a search, the bar's settings, the
 /// selection, focus mode.
 fn escape(c: &mut Canvas, ev: &KeyEvent, tx: &mut Tx) -> bool {
     // Wherever the keyboard is and whatever is held.
     if !c.work.is_none() {
         c.cancel_work();
+        return true;
+    }
+    if c.dock.dropping {
+        eyedropper::stop(c);
         return true;
     }
     if crate::tools::laser::wipe(c) {
@@ -307,6 +312,19 @@ pub fn act(c: &mut Canvas, command: Command, pressed: Option<Chord>, tx: &mut Tx
         Command::NewBoard | Command::Save | Command::SaveAs => {}
         Command::Settings => window::open(c, tx),
         Command::Palette => command_palette::open(c, tx),
+        Command::Eyedropper if first => eyedropper::start(c),
+        Command::CopyPicture if first => crate::tools::clipboard::copy_selection_picture(c, tx),
+        Command::ViewBack if first => c.view_back(),
+        Command::SaveView if first => c.save_view(),
+        Command::LockZoom if first => c.lock_zoom(),
+        Command::Ruler if first => c.toggle_ruler(),
+        Command::OnTop if first => c.keep_on_top(),
+        Command::PreviousTool if first => c.pick(c.previous, tx),
+        Command::ZoomSelection if first => c.zoom_to_selection(viewport),
+        Command::Minimap if first => {
+            let on = !c.dock.minimap;
+            c.dock.show_minimap(on, c.presets.prefs_mut());
+        }
         Command::PreviousPage | Command::NextPage | Command::Undo | Command::Redo => {
             match command {
                 Command::PreviousPage => c.step_page(-1),

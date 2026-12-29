@@ -135,7 +135,7 @@ fn chrome_fs(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
     // The slab's shadow becomes the one the other ways of closing give the window.
     let below = max(box(p - vec2<f32>(0.0, wide * 0.02)), 0.0);
     let out = max(edge, 0.0);
-    let cast = look.last.y * mix(
+    let drop_alpha = look.last.y * mix(
         0.5 * press * exp(-below / (wide * 0.035)),
         0.35 * (0.62 * exp(-out / 9.0) + 0.38 * exp(-out / 34.0)),
         last,
@@ -182,6 +182,6 @@ fn chrome_fs(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
         let v = c.rgb / c.a;
         c = vec4<f32>(select(pow((v + 0.055) / 1.055, vec3<f32>(2.4)), v / 12.92, v <= vec3<f32>(0.04045)) * c.a, c.a);
     }
-    c.a += cast * (1.0 - c.a);
+    c.a += drop_alpha * (1.0 - c.a);
     return c * look.layer.w;
 }

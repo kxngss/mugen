@@ -62,6 +62,10 @@ changed). It is off by default. Text colors still go by the paper, so nothing ma
 
 Nowhere else. In particular, not in borders, headings or category icons.
 
+The one exception is the Features list. Each of its sections has a color of its own
+(`Area::section`), on its title and icon and on the icons of its features, which fade while off. The
+page of a feature shows its icon in that color too.
+
 ### Errors and warnings
 
 - `danger` for what is wrong: the border of an invalid field, or a box with `alarm()` behind the
@@ -131,7 +135,7 @@ The selected item in a navigation list goes to weight 600.
 ## Features
 
 - The list has one flat line for each feature: icon, name, one line on what it is for, chevron,
-  switch. The icon is in `ink` while the feature is on and in `icon` while it is off. "3 of 6" stands
+  switch. The icon is in the color of its section, faded while the feature is off. "3 of 6" stands
   beside the name in `quiet`, and only if some parts are on and some are off.
 - A line opens the page of its feature. Only the switch switches.
 - A search field stands over the list, and another over the parts on the page of a feature.
@@ -142,8 +146,14 @@ The selected item in a navigation list goes to weight 600.
 
 ## Settings of a tool
 
-- Their sections are folded when the panel opens. Unfolding one folds the one that was open.
+- Their sections start folded, and stay as the user left them, also after a restart. Unfolding one
+  folds the one that was open, unless all were unfolded at once. A changed section has a reset button
+  in its header, and a setting can be pinned to a card at the top.
 - A search unfolds every section that has a match.
+- The tray's edge away from the bar drags to change its height, which is kept. A reset button shows
+  in the header while it is not the usual one.
+- Each section is a card with a faint fill and a border, and an icon beside its name
+  (`toolbar/panel/section_icons.rs`), with no color. One button unfolds or folds all of them.
 
 ## Sliders
 

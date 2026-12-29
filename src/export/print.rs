@@ -30,12 +30,13 @@ pub fn picture(
     // What is being typed or drawn is on it too.
     c.finish_work();
     c.settle_paper();
-    let [w, h] = place(c.page(), c.world_view()).size;
+    let [w, h] = framed(c).size;
     let sharp = (f64::from(c.paper().dpi).max(DOTS) / INCH).min((most / (w * h)).sqrt());
     c.printing = true;
     let options = SubtreeCaptureOptions::new().scale(sharp as f32);
     tx.capture_subtree_with(KEY, options, move |c: &mut Canvas, picture, tx| {
         c.printing = false;
+        c.printing_part = None;
         then(c, picture, tx);
     });
 }
@@ -101,10 +102,23 @@ fn place(page: &Page, window: [f64; 4]) -> View {
     }
 }
 
+/// What the picture shows: the page, or the part of it asked for.
+fn framed(c: &Canvas) -> View {
+    let Some([l, t, r, b]) = c.printing_part else {
+        return place(c.page(), c.world_view());
+    };
+    let zoom = (LONGEST / (r - l).max(b - t).max(1.0)).min(1.0);
+    View {
+        origin: [-l * zoom, -t * zoom],
+        zoom,
+        size: [r - l, b - t].map(|v| (v * zoom).max(1.0)),
+    }
+}
+
 /// The page while a picture is taken of it. Nobody sees, hears or reaches it.
 pub fn view(c: &Canvas) -> Option<El> {
     c.printing.then(|| {
-        let picture = overview::drawn(c.page(), &place(c.page(), c.world_view()), false, c.theme());
+        let picture = overview::drawn(c.page(), &framed(c), false, c.theme());
         el().key("print-room")
             .absolute(0.0, 0.0)
             .size(1.0, 1.0)

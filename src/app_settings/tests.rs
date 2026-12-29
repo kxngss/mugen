@@ -454,3 +454,32 @@ fn the_light_is_under_the_pointer_before_it_rests() {
     let ([_, top, ..], opacity) = app.presented("app-lit").expect("the light");
     assert!((top - y).abs() < 1.0 && opacity > 0.99, "{top} {y} {opacity}");
 }
+
+#[test]
+fn features_can_be_filtered_to_those_on_and_all_turned_on_and_off() {
+    let mut app = opened((1300.0, 900.0));
+    let feature = Part::Stars.feature();
+    crate::app::features::on_and_off::only(&[]);
+    app.update(|c, _| window::go(c, Tab::Features));
+    run(&mut app, 60);
+    click(&mut app, "features-show-on");
+    assert!(app.presented("app-none").is_some(), "nothing is on");
+    click(&mut app, "features-turn-all");
+    assert!(Part::ALL.iter().all(|part| part.is_on()));
+    assert!(app.presented(&format!("row-{}", feature.row())).is_some());
+    click(&mut app, "features-turn-all");
+    assert!(Part::ALL.iter().all(|part| !part.is_on()));
+    click(&mut app, "features-undo-all");
+    assert!(Part::ALL.iter().all(|part| part.is_on()), "undo brings them back");
+    click(&mut app, "features-show-all");
+    click(&mut app, "features-show-on");
+    let kept = crate::interface::dialog_frame::Shell::read(app.state.presets.prefs());
+    assert!(kept.only_on, "the filter is kept");
+
+    click(&mut app, "features-show-all");
+    let id = super::categories::id((Tab::Features, feature.section()));
+    click(&mut app, "features-fold-all");
+    assert!(app.state.app_shell.turned(&id), "every section is folded");
+    click(&mut app, "features-fold-all");
+    assert!(!app.state.app_shell.turned(&id));
+}

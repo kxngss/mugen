@@ -54,7 +54,27 @@ pub fn copy_page(c: &mut Canvas, tx: &mut Tx) {
     if crate::together::withholds(c) {
         return;
     }
-    print::picture(c, tx, f64::from(PIXELS), |c, picture, tx| {
+    let name = c.page().name.clone();
+    copy_picture(c, tx, name);
+}
+
+/// Copies a picture of the box around what is selected.
+// shortcut: whatever else lies in the box is in the picture too. Draw only the selection when
+// that gets in the way.
+pub fn copy_selection_picture(c: &mut Canvas, tx: &mut Tx) {
+    if crate::together::withholds(c) {
+        return;
+    }
+    let Some([l, t, r, b]) = crate::object::extent(&c.selected()) else {
+        return;
+    };
+    c.printing_part = Some([l - 16.0, t - 16.0, r + 16.0, b + 16.0]);
+    let name = tr!("canvas.helpers.selection").into();
+    copy_picture(c, tx, name);
+}
+
+fn copy_picture(c: &mut Canvas, tx: &mut Tx, name: String) {
+    print::picture(c, tx, f64::from(PIXELS), move |c, picture, tx| {
         let picture = match picture {
             Ok(picture) => picture,
             Err(why) => {
@@ -66,7 +86,7 @@ pub fn copy_page(c: &mut Canvas, tx: &mut Tx) {
         };
         let (w, h) = picture.size();
         let image = c.images.rgba(w, h, picture.rgba());
-        c.copying = Some((image, c.page().name.clone()));
+        c.copying = Some((image, name));
         tx.wake_after(std::time::Duration::ZERO);
     });
 }

@@ -141,7 +141,7 @@ fn liquify_fs(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
     let light = clamp(1.0 + SHADE * (lit - 1.0), 0.5, 1.15);
 
     let clear = max(out, 0.0);
-    let cast = look.now.w * body * 0.35 * (0.62 * exp(-clear / 9.0) + 0.38 * exp(-clear / 34.0));
+    let drop_alpha = look.now.w * body * 0.35 * (0.62 * exp(-clear / 9.0) + 0.38 * exp(-clear / 34.0));
 
     var c = vec4<f32>(0.0);
     let there = clamp(0.5 - out * scale, 0.0, 1.0) * select(1.0, 0.0, u >= 1.0);
@@ -161,6 +161,6 @@ fn liquify_fs(@builtin(position) pixel: vec4<f32>) -> @location(0) vec4<f32> {
         let v = c.rgb / c.a;
         c = vec4<f32>(select(pow((v + 0.055) / 1.055, vec3<f32>(2.4)), v / 12.92, v <= vec3<f32>(0.04045)) * c.a, c.a);
     }
-    c.a += cast * (1.0 - c.a);
+    c.a += drop_alpha * (1.0 - c.a);
     return c;
 }

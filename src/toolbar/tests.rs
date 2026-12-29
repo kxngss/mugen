@@ -166,6 +166,7 @@ fn the_bar_grows_into_the_settings_of_a_tool() {
     key(&mut app, Key::Escape);
     assert!(!app.state.dock.open);
     assert!((rect(&app, "toolbar-surface")[3] - bar[3]).abs() < 1.0);
+
 }
 
 #[test]
@@ -196,6 +197,11 @@ fn one_section_of_the_settings_is_open_at_a_time_and_none_at_first() {
     assert_eq!(open(&app), [other]);
     assert!(app.find("set-ink.size").is_none(), "the other one folds");
     click(&mut app, &format!("section-{other}"));
+    assert!(open(&app).is_empty());
+
+    click(&mut app, "panel-fold-all");
+    assert!(open(&app).len() > 1, "all of them unfold");
+    click(&mut app, "panel-fold-all");
     assert!(open(&app).is_empty());
 }
 
@@ -593,4 +599,162 @@ fn controls_take_after_the_page() {
     app.update(|c, _| c.kit.now.ink.color = Some(0xf7f7fa));
     settle(&mut app);
     assert!(app.presented("hard-to-see").is_none());
+}
+
+#[test]
+fn the_panel_is_dragged_higher_and_stays_so_until_reset() {
+    let mut app = app((1000.0, 800.0));
+    right_click(&mut app, "tool-pencil");
+    assert!(app.find("panel-reset-height").is_none());
+    let high = rect(&app, "toolbar-surface")[3];
+    let (x, y) = app.find("panel-grip").expect("the edge");
+    drag(&mut app, [x, y], [x, y - 80.0]);
+    settle(&mut app);
+    assert!(rect(&app, "toolbar-surface")[3] > high + 40.0);
+    let kept = crate::toolbar::Dock::read(app.state.presets.prefs()).height;
+    assert!(kept.is_some(), "it is there after a restart");
+    click(&mut app, "panel-reset-height");
+    assert!((rect(&app, "toolbar-surface")[3] - high).abs() < 1.0);
+    assert!(crate::toolbar::Dock::read(app.state.presets.prefs()).height.is_none());
+}
+
+#[test]
+fn pins_and_unfolded_sections_are_kept_and_a_section_resets() {
+    let mut app = app((1000.0, 800.0));
+    right_click(&mut app, "tool-pencil");
+    click(&mut app, "section-Brush");
+    app.update(|c, _| c.kit.now.ink.opacity = 40.0);
+    settle(&mut app);
+    click(&mut app, "reset-section-Brush");
+    assert!(app.find("reset-section-Brush").is_none(), "nothing in it is changed now");
+    click(&mut app, "pin-ink.size");
+    let kept = crate::toolbar::Dock::read(app.state.presets.prefs());
+    assert!(kept.pinned(Tool::Pencil, "ink.size"));
+    assert!(kept.unfolded(Tool::Pencil, "Brush"));
+    assert!(app.presented("pinned").is_some());
+}
+
+#[test]
+fn turning_the_wheel_over_a_tool_changes_its_size() {
+    let mut app = app((1000.0, 800.0));
+    let had = app.state.kit.now.ink.size;
+    let (x, y) = app.find("tool-pencil").expect("the pencil");
+    app.wheel_event(rune::WheelEvent::new(0.0, 120.0).at(x, y));
+    settle(&mut app);
+    assert!(app.state.kit.now.ink.size > had);
+}
+
+#[test]
+fn a_colour_is_taken_from_the_board_and_the_minimap_goes_there() {
+    let mut app = app((1000.0, 800.0));
+    app.update(|c, _| c.set_tool(Tool::Shapes));
+    drag(&mut app, [300.0, 200.0], [420.0, 320.0]);
+    app.update(|c, _| {
+        c.kit.now.ink.color = None;
+        c.kit.now.shapes.look.stroke_color = Some(0x123456);
+        c.set_tool(Tool::Pencil);
+    });
+    let had = app.state.objects()[0].own_color();
+    app.update(|c, _| crate::tools::eyedropper::start(c));
+    settle(&mut app);
+    drag(&mut app, [300.0, 260.0], [300.0, 260.0]);
+    assert_eq!(app.state.kit.now.ink.color, had);
+    assert_eq!(app.state.objects().len(), 1, "the click drew nothing");
+
+    let before = app.state.world_view();
+    let [x, y, w, h] = rect(&app, "minimap");
+    drag(&mut app, [x + w - 20.0, y + h / 2.0], [x + w - 20.0, y + h / 2.0]);
+    assert!(app.state.world_view()[0] > before[0], "it went to the right");
+}
+
+#[test]
+fn the_eyedropper_is_put_away_by_escape_another_tool_and_a_new_board() {
+    for how in ["escape", "tool", "board"] {
+        let mut app = app((1000.0, 800.0));
+        app.update(|c, _| c.set_tool(Tool::Select));
+        app.update(|c, _| crate::tools::eyedropper::start(c));
+        settle(&mut app);
+        match how {
+            "escape" => key(&mut app, Key::Escape),
+            "tool" => app.update(|c, _| c.set_tool(Tool::Pencil)),
+            _ => app.update(|c, tx| crate::file::new_board(c, tx)),
+        }
+        assert!(!app.state.dock.dropping, "{how}");
+        app.update(|c, _| c.set_tool(Tool::Pencil));
+        drag(&mut app, [200.0, 200.0], [400.0, 200.0]);
+        assert_eq!(app.state.objects().len(), 1, "{how}: the first stroke draws");
+    }
+}
+
+#[test]
+fn a_shape_without_a_fill_takes_a_colour_for_its_outline() {
+    let mut app = app((1000.0, 800.0));
+    app.update(|c, _| {
+        c.kit.now.shapes.look.stroke_color = Some(0x123456);
+        c.set_tool(Tool::Shapes);
+    });
+    drag(&mut app, [300.0, 200.0], [420.0, 320.0]);
+    app.update(|c, _| {
+        c.kit.now.shapes.look.stroke_color = None;
+        crate::tools::eyedropper::start(c);
+    });
+    drag(&mut app, [300.0, 260.0], [300.0, 260.0]);
+    let look = &app.state.kit.now.shapes.look;
+    assert_eq!((look.color, look.stroke_color), (None, Some(0x123456)));
+}
+
+#[test]
+fn a_drag_on_the_minimap_moves_as_far_as_the_pointer_does() {
+    let mut app = app((1000.0, 800.0));
+    let [x, y, w, h] = rect(&app, "minimap");
+    let at = [x + w - 4.0, y + h / 2.0];
+    app.pointer_move(at[0], at[1]);
+    app.pointer_down(at[0], at[1]);
+    app.frame(0.016);
+    let pressed = app.state.world_view()[0];
+    for i in 0..6 {
+        app.pointer_move(at[0], at[1] + (i % 2) as f32 * 0.5 + 0.5);
+        app.frame(0.016);
+    }
+    app.pointer_up(at[0], at[1]);
+    settle(&mut app);
+    assert!((app.state.world_view()[0] - pressed).abs() < 1.0);
+}
+
+#[test]
+fn the_minimap_and_the_ruler_keep_up_with_moves_that_come_between_frames() {
+    let mut app = app((1000.0, 800.0));
+    app.update(|c, _| c.toggle_ruler());
+    settle(&mut app);
+    for key in ["ruler-knob", "minimap-grip"] {
+        let [x, y, w, h] = rect(&app, key);
+        let at = [x + w / 2.0, y + h / 2.0];
+        app.pointer_move(at[0], at[1]);
+        app.pointer_down(at[0], at[1]);
+        app.frame(0.016);
+        for i in 1..=4 {
+            app.pointer_move(at[0] - 10.0 * i as f32, at[1]);
+        }
+        app.frame(0.016);
+        app.frame(0.016);
+        assert!((rect(&app, key)[0] - x + 40.0).abs() < 1.0, "{key} while held");
+        app.pointer_up(at[0] - 40.0, at[1]);
+        settle(&mut app);
+        assert!((rect(&app, key)[0] - x + 40.0).abs() < 1.0, "{key} let go");
+    }
+}
+
+#[test]
+fn the_ruler_lies_under_the_toolbar() {
+    let mut app = app((1000.0, 800.0));
+    app.update(|c, _| {
+        c.set_tool(Tool::Select);
+        c.toggle_ruler();
+    });
+    settle(&mut app);
+    let [x, y, w, h] = rect(&app, "ruler-knob");
+    let (to_x, to_y) = app.find("tool-pencil").expect("the pencil");
+    drag(&mut app, [x + w / 2.0, y + h / 2.0], [to_x, to_y]);
+    click(&mut app, "tool-pencil");
+    assert_eq!(app.state.tool(), Tool::Pencil);
 }

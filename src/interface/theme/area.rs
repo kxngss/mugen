@@ -32,6 +32,14 @@ pub const IMPORT: [u32; 2] = [0x4f1f42, 0xffa9dc];
 /// The one with the people at the board.
 pub const TOGETHER: [u32; 2] = [0x123f45, 0x8fe3d2];
 
+/// One for each section of the features, in their order, on dark and on light paper.
+const SECTION_DARK: [u32; 8] = [
+    0xff8a80, 0xf5bd4f, 0x8fd66b, 0x4fd8d0, 0x78adff, 0xbd9cf5, 0xff9e57, 0xff8fcf,
+];
+const SECTION_LIGHT: [u32; 8] = [
+    0xc62f2f, 0x96600a, 0x37801f, 0x0b7a75, 0x2563c9, 0x7a45c4, 0xb4530f, 0xb52a7c,
+];
+
 /// The colours an area gives the window. `theme` has the usual names for them, and its accent
 /// is the area's ink. Only the paper and what the accent marks have a hue: words, lines and
 /// controls are greys on every paper.
@@ -144,6 +152,26 @@ impl Area {
     /// Whether its paper is light.
     pub fn is_bright(&self) -> bool {
         self.highlight == Color::BLACK
+    }
+
+    /// The colour of the section of the features at `at`, readable on this paper.
+    pub fn section(&self, at: usize) -> Color {
+        let bright = self.is_bright();
+        let (colors, to) = if bright {
+            (SECTION_LIGHT, Color::BLACK)
+        } else {
+            (SECTION_DARK, Color::WHITE)
+        };
+        let ground = if bright {
+            self.deep
+        } else {
+            shift(self.paper, Color::WHITE, 0.06)
+        };
+        let color = Color::srgb(colors[at % colors.len()]);
+        (0..=10)
+            .map(|i| shift(color, to, i as f32 / 10.0))
+            .find(|color| contrast(*color, ground) >= 4.5)
+            .unwrap_or(to)
     }
 
     /// The thin line around and between things.

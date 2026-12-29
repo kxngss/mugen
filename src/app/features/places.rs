@@ -173,6 +173,16 @@ pub(super) static SPOTS: &[Spot] = &[
     spot("code-bar", Place::Panels, "Language and style of a code block", of(&[CodeBlocks])),
     spot("notes-card", Place::Panels, "Card for presenter notes", of(&[PresentNotes])),
     spot("preset-save", Place::Panels, "Save a preset in the tool settings", of(&[ToolPresets])),
+    // Comforts of the tool settings and of the list of features.
+    spot("panel-fold-all", Place::Panels, "Expand and collapse all", of(&[FoldAll])),
+    spot("panel-keep-sections", Place::Panels, "Remember open sections", of(&[KeepSections])),
+    spot("panel-grip", Place::Panels, "Adjustable height", of(&[PanelHeight])),
+    spot("reset-section-", Place::Panels, "Reset a section", of(&[SectionReset])),
+    spot("pin-", Place::Panels, "Pinned settings", of(&[PinSettings])),
+    spot("tool-scroll", Place::Panels, "Scroll to change size", of(&[ScrollSize])),
+    spot("features-keep", Place::Panels, "Remember the filter", of(&[KeepFilter])),
+    spot("features-undo-all", Place::Panels, "Undo turning all on or off", of(&[UndoAll])),
+    spot("recent-", Place::Panels, "Recent colors", of(&[RecentColors])),
     // The shape picker.
     spot("shape-favorite", Place::Shapes, "Favorite shapes", of(&[FavoriteShapes])),
     // The settings of a page.

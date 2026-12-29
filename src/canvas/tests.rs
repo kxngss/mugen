@@ -2348,3 +2348,59 @@ fn lists_glide_as_the_settings_say() {
     assert!(most(&long) < most(&short) * 0.7, "{long:?}");
     assert!((short.iter().sum::<f32>() - whole).abs() < 1.0, "{short:?}");
 }
+
+#[test]
+fn the_view_before_outlasts_fitting_twice_and_new_paper_but_not_the_board() {
+    let mut app = app();
+    draw_line(&mut app, [100.0, 100.0], [300.0, 300.0]);
+    app.update(|c, _| c.pan_by(-400.0, -45.0));
+    let start = app.state.camera();
+    app.update(|c, _| c.zoom_to_fit(VIEW));
+    glide(&mut app, 40);
+    assert!(app.state.camera() != start);
+    app.update(|c, _| c.zoom_to_fit(VIEW));
+    glide(&mut app, 40);
+    app.update(|c, _| {
+        let paper = crate::pages::paper::Paper {
+            infinite: false,
+            size: [500.0, 700.0],
+            ..*c.paper()
+        };
+        c.set_paper(paper);
+    });
+    glide(&mut app, 40);
+    app.update(|c, _| c.view_back());
+    glide(&mut app, 40);
+    assert_eq!(app.state.camera(), start);
+
+    app.update(|c, _| {
+        c.save_view();
+        c.replace(crate::file::Board::new());
+    });
+    glide(&mut app, 40);
+    assert!(!on_screen(&app, "view-0"));
+    let fresh = app.state.camera();
+    app.update(|c, _| c.view_back());
+    glide(&mut app, 40);
+    assert_eq!(app.state.camera(), fresh);
+}
+
+#[test]
+fn a_corner_does_not_snap_to_the_middle_of_a_gap() {
+    use crate::tools::select::transform::snap;
+    let mut app = app();
+    app.update(|c, _| {
+        let list = [[100.0, 100.0, 200.0, 200.0], [400.0, 100.0, 500.0, 200.0]].map(|rect| {
+            let look = crate::object::shape::Look::default();
+            let entry = crate::object::shape::entry("rect");
+            let body = crate::object::shape::ShapeBody::new(entry, look);
+            let frame = crate::object::frame::Frame::around(rect);
+            std::sync::Arc::new(crate::object::Object::new(frame, crate::object::Body::Shape(body)))
+        });
+        c.commit_objects(list.to_vec());
+        c.selection.clear();
+        assert_eq!(snap(c, [303.0, 175.0, 303.0, 175.0], [true; 2], rune::Mods::NONE), [0.0; 2]);
+        let box_ = [253.0, 120.0, 353.0, 175.0];
+        assert_eq!(snap(c, box_, [true, false], rune::Mods::NONE), [-3.0, 0.0]);
+    });
+}

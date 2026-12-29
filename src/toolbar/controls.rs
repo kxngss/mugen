@@ -18,11 +18,17 @@ use crate::object::data::Form;
 use crate::object::graph::fits;
 use crate::tools::select::arrange::Action;
 use crate::tools::tool_options::Tools;
-use crate::tools::{Control, Field, Value, field};
+use crate::tools::{Control, Field, Tool, Value, field};
 use rune::{
     Color, Cursor, Drag, El, Key, KeyEvent, Phase, TextEdit, TextStyle, Transition, Tx, col, el,
     row, text_input,
 };
+
+/// Lucide's `pin`.
+const PIN: &[&str] = &[
+    "M12 17v5",
+    "M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V17h14v-1.8a2 2 0 0 0-1.1-1.7l-1.8-.9a2 2 0 0 1-1.1-1.8V7h1a2 2 0 0 0 0-4H8a2 2 0 0 0 0 4h1z",
+];
 
 /// Height of a slider, a switch and a choice.
 pub const ROW: f32 = 32.0;
@@ -37,6 +43,9 @@ pub const TYPING: &str = "type-";
 pub(super) fn change(c: &mut Canvas, field: &Field, value: &Value) {
     c.set_tool_value(field, value);
     c.settle_tools();
+    if let Value::Color(Some(rgb)) = value {
+        c.dock.remember_color(*rgb, c.presets.prefs_mut());
+    }
 }
 
 /// Whether a control needs the panel's whole width.
@@ -57,6 +66,40 @@ pub fn wide(field: &Field) -> bool {
 
 /// A setting's control, with room beside it for its reset button.
 pub fn view(c: &Canvas, field: &'static Field, tools: &Tools, width: f32) -> El {
+    laid(c, field, tools, width, None)
+}
+
+/// The same with a button that pins it to the top of `tool`'s panel.
+pub fn pinnable(c: &Canvas, tool: Tool, field: &'static Field, tools: &Tools, width: f32) -> El {
+    laid(c, field, tools, width, Some(pin(c, tool, field)))
+}
+
+fn pin(c: &Canvas, tool: Tool, field: &'static Field) -> El {
+    let t = c.theme();
+    let on = c.dock.pinned(tool, field.id);
+    let name = crate::interface::i18n::label(field.label);
+    let words = if on {
+        tr!("toolbar.panel.unpin_name", name = name)
+    } else {
+        tr!("toolbar.panel.pin_name", name = name)
+    };
+    let button = pressable(format!("pin-{}", field.id), words.clone(), t, move |c, _| {
+        c.dock.pin(tool, field.id, c.presets.prefs_mut());
+    })
+    .size(16.0, 16.0)
+    .center()
+    .radius(5.0)
+    .help(words)
+    .child(line_icon(PIN, 11.0, if on { t.ink } else { t.quiet }));
+    // It waits for the pointer, unless it is in use.
+    if on {
+        button
+    } else {
+        button.group_opacity(0.0, 1.0)
+    }
+}
+
+fn laid(c: &Canvas, field: &'static Field, tools: &Tools, width: f32, pin: Option<El>) -> El {
     let t = c.theme();
     let changed = !matches!(field.control, Control::Actions) && field.changed(tools);
     let inner = width - RESET_W;
@@ -88,7 +131,23 @@ pub fn view(c: &Canvas, field: &'static Field, tools: &Tools, width: f32) -> El 
             },
         )
     });
-    with_reset(format!("row-{}", field.id), control, reset, width)
+    let Some(pin) = pin else {
+        return with_reset(format!("row-{}", field.id), control, reset, width);
+    };
+    // The two share the room a reset button has by itself.
+    let side = col()
+        .size(RESET_W, ROW)
+        .items_center()
+        .justify_center()
+        .children(reset)
+        .child(pin);
+    row()
+        .key(format!("row-{}", field.id))
+        .w(width)
+        .items_start()
+        .hover_group()
+        .child(control)
+        .child(side)
 }
 
 fn with_reset(key: String, control: El, reset: Option<El>, width: f32) -> El {
@@ -805,6 +864,22 @@ fn swatches(c: &Canvas, field: &'static Field, now: Option<u32>, width: f32) -> 
                 };
             }),
         );
+    let recent = (features::places::has("recent-") && !c.dock.recent.is_empty()).then(|| {
+        let all = c.dock.recent.iter().map(|&rgb| {
+            swatch(
+                format!("recent-{rgb:06x}-{}", field.id),
+                tr!("toolbar.controls.recent_color", code = format!("#{rgb:06X}")),
+                Color::srgb(rgb),
+                false,
+            )
+            // Not through `change`, so that the row does not reorder under the pointer.
+            .on_press(move |c: &mut Canvas| {
+                c.set_tool_value(field, &Value::Color(Some(rgb)));
+                c.settle_tools();
+            })
+        });
+        rune::row().w(width).flex_wrap().gap(6.0).children(all)
+    });
     let picking = open.map(|(_, hsv)| {
         let read = |c: &Canvas| c.dock.color.map(|(_, hsv)| hsv);
         let wheel = wheel(
@@ -826,6 +901,7 @@ fn swatches(c: &Canvas, field: &'static Field, now: Option<u32>, width: f32) -> 
                     Step::Keep => {
                         c.dock.held = None;
                         c.settle_tools();
+                        c.dock.remember_color(hsv.rgb(), c.presets.prefs_mut());
                     }
                     Step::Drop => {
                         if let Some(value) = c.dock.held.take() {
@@ -889,7 +965,7 @@ fn swatches(c: &Canvas, field: &'static Field, now: Option<u32>, width: f32) -> 
         .role("status")
         .pt(6.0)
     });
-    col().child(row).children(lost).child(
+    col().gap(0.0).child(row).children(recent.map(|row| row.pt(8.0))).children(lost).child(
         col()
             .key(format!("picking-{}", field.id))
             .animated_height_auto(open.is_some(), FOLD)

@@ -103,6 +103,14 @@ pub fn zoom(&self) -> f64 {
         self.window.get().0
     }
 
+    /// Fills the view with what is selected.
+    pub fn zoom_to_selection(&mut self, viewport: (f32, f32)) {
+        if let Some(rect) = object::extent(&self.selected()) {
+            // It is asked to fill the view, whatever fitting a page may do.
+            self.jump_to(self.framed(rect, viewport, MAX_ZOOM));
+        }
+    }
+
     pub fn zoom_in(&mut self, viewport: (f32, f32)) {
         self.zoom_at(self.middle(viewport), app_settings::get(Set::ZoomStep));
     }
@@ -118,9 +126,21 @@ pub fn zoom(&self) -> f64 {
     pub fn zoom_to_fit(&mut self, viewport: (f32, f32)) {
         let sheet = self.paper().sheet();
         match sheet.or_else(|| object::extent(&self.page().shown())) {
-            Some(rect) => self.frame_world(rect, viewport),
-            None => self.glide_to(HOME),
+            Some(rect) => self.jump_to(self.framing(rect, viewport)),
+            None => self.jump_to(HOME),
         }
+    }
+
+    /// Glides to a view the user asked for, and keeps the one before to go back to. Asked for
+    /// again, it is not a view before.
+    pub(super) fn jump_to(&mut self, to: Camera) {
+        let camera = self.camera();
+        let (origin, zoom) = self.glide.as_ref().map_or(camera, |g| g.end(camera));
+        let there = (0..2).all(|i| (to.0[i] - origin[i]).abs() < 0.5) && (to.1 - zoom).abs() < 1e-3;
+        if !there {
+            self.remember_view();
+        }
+        self.glide_to(to);
     }
 
     /// Glides until the world `rect` shows clear of the toolbar, or beside the settings panel.
@@ -143,7 +163,7 @@ pub fn zoom(&self) -> f64 {
             middle[0] - (l + r) / 2.0 * zoom,
             middle[1] - (t + b) / 2.0 * zoom,
         ];
-        self.glide_to((origin, zoom));
+        self.jump_to((origin, zoom));
     }
 
     /// Makes a change to the controls around the board, keeping every sheet that filled the free
@@ -177,15 +197,20 @@ pub fn zoom(&self) -> f64 {
         }
     }
 
-    pub(super) fn framing(&self, [l, t, r, b]: [f64; 4], viewport: (f32, f32)) -> Camera {
-        // The usual room also clears the closed pages capsule.
-        let pad = (app_settings::get(Set::FitPadding) as f32).min(viewport.0.min(viewport.1) / 8.0);
-        let [left, top, right, bottom] = layout::free(self, viewport);
+    pub(super) fn framing(&self, rect: [f64; 4], viewport: (f32, f32)) -> Camera {
         let most = if app_settings::on(Set::FitEnlarge) {
             MAX_ZOOM
         } else {
             1.0
         };
+        self.framed(rect, viewport, most)
+    }
+
+    /// The same, `most` being as close as it goes.
+    fn framed(&self, [l, t, r, b]: [f64; 4], viewport: (f32, f32), most: f64) -> Camera {
+        // The usual room also clears the closed pages capsule.
+        let pad = (app_settings::get(Set::FitPadding) as f32).min(viewport.0.min(viewport.1) / 8.0);
+        let [left, top, right, bottom] = layout::free(self, viewport);
         let area = [right - left, bottom - top].map(|v| f64::from(v - 2.0 * pad).max(1.0));
         let zoom = (area[0] / (r - l))
             .min(area[1] / (b - t))
@@ -201,7 +226,7 @@ pub fn zoom(&self) -> f64 {
     /// Back to 100%, keeping the middle of the window in place.
     pub fn reset_zoom(&mut self, viewport: (f32, f32)) {
         let center = self.middle(viewport);
-        self.glide_to(zoomed(self.camera(), center, 1.0));
+        self.jump_to(zoomed(self.camera(), center, 1.0));
     }
 
     /// Whether the page has ink and none of it, or none of its sheet, shows in the window.

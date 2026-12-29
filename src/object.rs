@@ -491,7 +491,12 @@ impl Object {
 
     /// The colour its lines show in.
     pub fn color(&self, ink: Color) -> Color {
-        let own = match &self.body {
+        self.own_color().map_or(ink, Color::srgb).alpha(self.opacity())
+    }
+
+    /// The same as it was chosen, or nothing where it follows the page's ink.
+    pub fn own_color(&self) -> Option<u32> {
+        match &self.body {
             Body::Ink { stroke, .. } => stroke.look.color,
             Body::Text(text) => text.look.color,
             Body::Shape(shape) => shape.line_color(),
@@ -500,8 +505,7 @@ impl Object {
             Body::Math(math) => math.look.color,
             Body::Graph(graph) => graph.look.chart.text.color,
             Body::Audio(audio) => audio.look.color,
-        };
-        own.map_or(ink, Color::srgb).alpha(self.opacity())
+        }
     }
 
     /// A small picture of it, `zoom` as large, without the parts that need a layer.

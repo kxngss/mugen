@@ -107,6 +107,16 @@ impl Owned for Command {
             Self::Notes => of(&[PresentNotes]),
             Self::PageColor => of(&[PageColors]),
             Self::Palette => of(&[Part::Palette]),
+            Self::Eyedropper => of(&[Part::Eyedropper]),
+            Self::PreviousTool => of(&[Part::PreviousTool]),
+            Self::ZoomSelection => of(&[Part::ZoomSelection]),
+            Self::Minimap => of(&[Part::Minimap]),
+            Self::CopyPicture => of(&[Part::CopyPicture]),
+            Self::ViewBack => of(&[Part::ViewBack]),
+            Self::SaveView => of(&[Part::SavedViews]),
+            Self::LockZoom => of(&[Part::LockZoom]),
+            Self::Ruler => of(&[Part::Ruler]),
+            Self::OnTop => of(&[Part::OnTop]),
             Self::Undo | Self::Redo | Self::Copy | Self::Cut | Self::Paste | Self::SelectAll
             | Self::Duplicate | Self::Delete | Self::Edit | Self::Properties => ALWAYS,
             // A link that is there can still be followed.

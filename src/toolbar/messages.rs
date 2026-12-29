@@ -34,7 +34,7 @@ pub fn messages(canvas: &Canvas, viewport: (f32, f32)) -> El {
     let edge = plan.edge;
     // Over the panel while the bar is grown.
     let [x, y, w, h] = if panel::is_open(canvas) {
-        panel::rect(viewport, plan)
+        panel::rect(viewport, plan, canvas.dock.set_height())
     } else {
         plan.rect()
     };

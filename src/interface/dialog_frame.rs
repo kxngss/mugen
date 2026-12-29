@@ -14,12 +14,17 @@ use crate::interface::theme::area::Area;
 use crate::interface::icons;
 use crate::interface::icons::line_icon_w;
 use rune::{Cursor, El, TextEdit, Transition, Tx, el};
+use crate::app::features;
+use rune::prefs::Prefs;
 use std::f32::consts::FRAC_PI_2;
 use std::time::Duration;
 
 /// Seconds the way out takes, and the way back.
 const OUT: f64 = 0.52;
 const BACK: f64 = 0.36;
+
+/// Where the filter and the folded sections of the features are kept.
+const FEATURES: &str = "features-list";
 
 /// How far a window has come out of the button.
 #[derive(Default)]
@@ -52,6 +57,8 @@ pub struct Shell {
     pub(crate) tab: Tab,
     /// Categories the user folded or unfolded, here and among the page's settings.
     turned: Vec<String>,
+    /// Whether the features list only what is on.
+    pub(crate) only_on: bool,
     /// The window while it folds back. It only shows.
     pub(crate) leaving: Option<Dialog>,
     /// Where its search fields' text goes when there is no window at all.
@@ -91,6 +98,26 @@ fn mix(a: f32, b: f32, t: f32) -> f32 {
 }
 
 impl Shell {
+    /// What of the list of features stays between runs.
+    pub fn read(prefs: &Prefs) -> Self {
+        let (only_on, turned) = prefs.get::<(bool, Vec<String>)>(FEATURES).unwrap_or_default();
+        Self {
+            only_on,
+            turned,
+            ..Self::default()
+        }
+    }
+
+    pub fn save(&self, prefs: &mut Prefs) {
+        if !features::places::has("features-keep") {
+            let _ = prefs.set(FEATURES, &(false, Vec::<String>::new()));
+            return;
+        }
+        let own = format!("{}-", Tab::Features.name());
+        let turned = self.turned.iter().filter(|one| one.starts_with(&own));
+        let _ = prefs.set(FEATURES, &(self.only_on, turned.cloned().collect::<Vec<_>>()));
+    }
+
     pub fn turn(&mut self, card: &str) {
         let had = self.turned.len();
         self.turned.retain(|one| one != card);

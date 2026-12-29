@@ -15,6 +15,9 @@ use std::f32::consts::PI;
 pub const CLOSE: &[&str] = &["M18 6 6 18M6 6l12 12"];
 pub const CHECK: &[&str] = &["M20 6 9 17l-5-5"];
 pub const CHEVRON: &[&str] = &["m6 9 6 6 6-6"];
+// Lucide's `list-chevrons-up-down` and `list-chevrons-down-up`.
+pub const UNFOLD_ALL: &[&str] = &["M3 5h8M3 12h8M3 19h8", "m15 8 3-3 3 3", "m15 16 3 3 3-3"];
+pub const FOLD_ALL: &[&str] = &["M3 5h8M3 12h8M3 19h8", "m15 5 3 3 3-3", "m15 19 3-3 3 3"];
 pub const RESET: &[&str] = &[
     "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8",
     "M3 3v5h5",

@@ -4,10 +4,10 @@
 //! A scene begins on a new board with the part on. It must not reach outside of that board: it
 //! presses nothing that writes a file, prints, opens a web page, plays a sound or keeps a setting.
 
-use super::super::super::window::open_at;
+use super::super::super::window::{open_at, tell};
 use super::scene_objects::*;
 use super::{Act, HAND, SMALL, Script, Spot};
-use crate::app::features::Part;
+use crate::app::features::{Part, on_and_off};
 use crate::app::pomodoro;
 use crate::app_settings::{Set, Tab, get};
 use crate::canvas::Canvas;
@@ -1321,6 +1321,183 @@ impl Script {
                     self.wait(1.0);
                 }
             }
+            FoldAll => {
+                self.settings_of_pencil(None);
+                for _ in 0..2 {
+                    self.click("panel-fold-all");
+                    self.wait(1.0);
+                }
+            }
+            KeepSections => {
+                self.settings_of_pencil(Some("Brush"));
+                for _ in 0..2 {
+                    self.run(|c, _| crate::toolbar::panel::toggle(c, Tool::Pencil));
+                    self.wait(1.0);
+                }
+            }
+            PanelHeight => {
+                self.settings_of_pencil(Some("Brush"));
+                self.run(|c, _| c.dock.height = Some(240.0));
+                self.wait(1.0);
+                self.click("panel-reset-height");
+                self.wait(1.0);
+            }
+            SectionReset => {
+                self.run(|c, _| c.kit.now.ink.opacity = 40.0);
+                self.settings_of_pencil(Some("Brush"));
+                self.click("reset-section-Brush");
+                self.wait(1.0);
+            }
+            PinSettings => {
+                self.settings_of_pencil(Some("Brush"));
+                self.click("pin-ink.size");
+                self.wait(1.2);
+            }
+            ScrollSize => {
+                self.lead(Spot::Key(Tool::Pencil.key()));
+                for steps in [2.0, 2.0, 2.0, -3.0] {
+                    self.run(move |c, _| crate::toolbar::resize(c, Tool::Pencil, steps));
+                    self.wait(0.6);
+                }
+            }
+            KeepFilter => {
+                self.area(Tab::Features, None);
+                self.click("features-show-on");
+                self.wait(1.2);
+            }
+            UndoAll => {
+                // Pressing it would change the user's own switches, so the button that takes it
+                // back comes by itself, and brings back what is there.
+                self.area(Tab::Features, None);
+                self.lead(Spot::Key("features-turn-all"));
+                self.run(|c, _| {
+                    let now = on_and_off::now();
+                    tell(c, |d| d.undo = Some([now, now]));
+                });
+                self.wait(0.9);
+                self.click("features-undo-all");
+                self.wait(1.0);
+            }
+            Eyedropper => {
+                self.lay(|| all([shape("star", [0.0, -20.0], [170.0, 170.0], ORANGE)]));
+                self.run(|c, _| crate::tools::eyedropper::start(c));
+                self.tap([0.0, -20.0]);
+                self.wait(0.6);
+                self.pull([-220.0, 120.0], [220.0, 120.0]);
+            }
+            RecentColors => {
+                self.run(|c, _| c.dock.recent = vec![ORANGE, GREEN, BLUE]);
+                self.settings_of_pencil(Some("Brush"));
+                self.run(|_, tx| tx.scroll_into_view(format!("recent-{GREEN:06x}-ink.color")));
+                self.wait(0.45);
+                self.lead(Spot::Find(|_| format!("recent-{GREEN:06x}-ink.color")));
+                self.press();
+                self.wait(1.0);
+            }
+            PreviousTool => {
+                self.take(Tool::Eraser);
+                for _ in 0..3 {
+                    self.wait(0.8);
+                    self.run(|c, tx| c.pick(c.previous, tx));
+                }
+                self.wait(0.8);
+            }
+            ZoomSelection => {
+                self.lay(|| all([shape("rounded", [-150.0, -60.0], [90.0, 60.0], BLUE)]));
+                self.take(Tool::Select);
+                self.tap([-150.0, -60.0]);
+                self.wait(0.5);
+                self.run(|c, _| c.zoom_to_selection(c.viewport()));
+                self.wait(1.2);
+            }
+            Minimap => {
+                self.run(|c, _| c.dock.minimap = true);
+                self.lay(|| {
+                    all([
+                        shape("rounded", [-190.0, -60.0], [110.0, 80.0], BLUE),
+                        shape("star", [160.0, 60.0], [110.0, 110.0], ORANGE),
+                    ])
+                });
+                self.wait(0.4);
+                self.push([-130.0, -30.0], 0.8);
+                self.wait(0.6);
+                // A click between the two shapes brings the board back.
+                self.lead(Spot::Minimap(0.0, 0.0));
+                self.press();
+                self.wait(1.0);
+            }
+            // These two only say what the commands say: a clip must not touch the clipboard or the
+            // real window.
+            CopyPicture => {
+                self.lay(|| all([shape("star", [0.0, 0.0], [150.0, 150.0], ORANGE)]));
+                self.take(Tool::Select);
+                self.tap([0.0, 0.0]);
+                self.wait(0.5);
+                self.run(|c, _| {
+                    let name = tr!("canvas.helpers.selection");
+                    c.say(tr!("tools.clipboard.copied_name_as_png", name = name));
+                });
+                self.wait(1.5);
+            }
+            OnTop => {
+                self.act(Act::Grow(SMALL));
+                self.wait(0.9);
+                self.run(|c, _| c.say(tr!("canvas.helpers.on_top")));
+                self.wait(1.5);
+            }
+            ViewBack => {
+                self.lay(|| all([shape("rounded", [-150.0, -60.0], [90.0, 60.0], BLUE)]));
+                self.run(|c, _| c.zoom_in(c.viewport()));
+                self.wait(0.5);
+                self.run(|c, _| c.zoom_to_fit(c.viewport()));
+                self.wait(1.0);
+                self.run(|c, _| c.view_back());
+                self.wait(1.0);
+            }
+            SavedViews => {
+                self.lay(|| all([shape("rounded", [-150.0, -60.0], [90.0, 60.0], BLUE)]));
+                self.run(|c, _| c.save_view());
+                self.wait(0.6);
+                self.push([-130.0, -30.0], 0.8);
+                self.wait(0.5);
+                self.click("view-0");
+                self.wait(1.2);
+            }
+            LockZoom => {
+                // The wheel is what zooms here, whatever the user has it do.
+                self.set(Set::Wheel, 0.0);
+                self.lead(Spot::Middle(-60.0, -40.0));
+                self.run(|c, _| c.lock_zoom());
+                self.wait(0.6);
+                self.turn(1.0, 3);
+                self.wait(0.6);
+                self.run(|c, _| c.lock_zoom());
+                self.wait(0.6);
+                self.turn(1.0, 3);
+                self.wait(0.6);
+            }
+            EvenSpacing => {
+                self.lay(|| {
+                    all([
+                        shape("rounded", [-180.0, 0.0], [80.0, 80.0], BLUE),
+                        shape("rounded", [180.0, 0.0], [80.0, 80.0], GREEN),
+                        shape("star", [20.0, 90.0], [80.0, 80.0], ORANGE),
+                    ])
+                });
+                self.take(Tool::Select);
+                // The guides show for as long as it is held.
+                self.held(&corners(&[[20.0, 90.0], [3.0, 2.0]]), 0.7);
+                self.wait(1.2);
+                self.act(Act::Up);
+                self.wait(0.4);
+            }
+            Ruler => {
+                self.take(Tool::Pencil);
+                self.run(|c, _| c.toggle_ruler());
+                self.pull([-180.0, -30.0], [180.0, -10.0]);
+                self.wait(1.0);
+                self.run(|c, _| c.toggle_ruler());
+            }
             ArrangeBar => {
                 self.wait(0.5);
                 for (from, to) in [(0, 3), (5, 1), (3, 0)] {
@@ -1475,6 +1652,16 @@ impl Script {
                 self.show(Set::PanSpeed);
             }
         }
+    }
+
+    /// Opens the settings of the pencil, with a section unfolded.
+    fn settings_of_pencil(&mut self, section: Option<&'static str>) {
+        self.lead(Spot::Key(Tool::Pencil.key()));
+        self.run(move |c, _| {
+            crate::toolbar::panel::toggle(c, Tool::Pencil);
+            c.dock.unfold(Tool::Pencil, section);
+        });
+        self.wait(1.1);
     }
 
     /// Takes the eraser in hand in this way, this large.

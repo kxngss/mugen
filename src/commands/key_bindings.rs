@@ -254,6 +254,16 @@ commands! {
         PageColor "page-color" "Page color" ["Alt+P"];
         Settings "settings" "Settings" ["Ctrl+,"];
         Palette "palette" "Command palette" ["Ctrl+K"];
+        ZoomSelection "zoom-selection" "Zoom to selection" ["Shift+2"];
+        Minimap "minimap" "Show or hide the minimap" ["Alt+M"];
+        Eyedropper "eyedropper" "Pick a color from the board" ["I"];
+        PreviousTool "previous-tool" "Previous tool" ["X"];
+        CopyPicture "copy-picture" "Copy selection as a picture" ["Alt+Shift+S"];
+        ViewBack "view-back" "Back to the view before" ["Shift+B"];
+        SaveView "save-view" "Save this view" ["Alt+V"];
+        LockZoom "lock-zoom" "Lock or unlock zoom" ["Alt+Z"];
+        Ruler "ruler" "Show or hide the ruler" ["Alt+R"];
+        OnTop "on-top" "Keep on top of other windows" ["Alt+T"];
     }
     "Edit" {
         Undo "undo" "Undo" ["Ctrl+Z"];

@@ -278,6 +278,34 @@ features! {
             DateStyle "date-style" "How they are written" "Choose the order of the date, and 12 or 24 hours";
         }
     }
+    "Quality of life" {
+        ToolPanel "tool-panel" "Tool settings panel" "Arrange a tool's settings your way" {
+            FoldAll "fold-all" "Expand and collapse all" "Open or fold every section at once";
+            KeepSections "keep-sections" "Remember open sections" "Sections stay as you left them";
+            PanelHeight "panel-height" "Adjustable height" "Drag the panel higher or lower";
+            SectionReset "section-reset" "Reset a section" "Put back one section's settings";
+            PinSettings "pin-settings" "Pinned settings" "Keep favorite settings at the top";
+            ScrollSize "scroll-size" "Scroll to change size" "Turn the wheel over a tool";
+        }
+        FeatureList "feature-list" "Feature list" "Get around the Features page faster" {
+            KeepFilter "keep-filter" "Remember the filter" "The list stays as you left it";
+            UndoAll "undo-all" "Undo turning all on or off" "Bring your switches back";
+        }
+        BoardHelpers "board-helpers" "Drawing helpers" "Small shortcuts while you draw" {
+            Eyedropper "eyedropper" "Eyedropper" "Take a color from the board";
+            RecentColors "recent-colors" "Recent colors" "The last colors under the swatches";
+            PreviousTool "previous-tool" "Previous tool" "One key to go back and forth";
+            ZoomSelection "zoom-selection" "Zoom to selection" "Fill the view with what is selected";
+            Minimap "minimap" "Minimap" "The whole page in a corner";
+            CopyPicture "copy-picture" "Copy selection as picture" "Paste a few objects into other apps";
+            ViewBack "view-back" "Back to the view before" "Return after a jump or a zoom";
+            SavedViews "saved-views" "Saved views" "Keep spots on the board and jump to them";
+            LockZoom "lock-zoom" "Lock zoom" "No zooming by accident";
+            EvenSpacing "even-spacing" "Equal spacing guides" "Snap objects evenly between others";
+            Ruler "ruler" "Ruler" "Draw straight lines along its edges";
+            OnTop "on-top" "Always on top" "Stay above other windows";
+        }
+    }
     "Make it yours" {
         BarLayout "bar-layout" "Toolbar and layout" "Choose what is where in the window" {
             ArrangeBar "arrange-bar" "Arrange the toolbar" "Move, hide and separate its tools";
@@ -415,6 +443,9 @@ impl Feature {
             Self::Focus => &cog_menu::entries::FOCUS,
             Self::Pomodoro => crate::together::status_chips::TIMER,
             Self::DateTime => &cog_menu::entries::CALENDAR,
+            Self::ToolPanel => &["M4 7h10M18 7h2M4 17h4M12 17h8", "M16 5v4M10 15v4"],
+            Self::FeatureList => crate::interface::panel_controls::UNFOLD_ALL,
+            Self::BoardHelpers => icons::STAR,
             Self::BarLayout => tab_icon(Tab::Toolbar),
             Self::Pointers => tab_icon(Tab::Cursor),
             Self::WindowLook => tab_icon(Tab::Theme),

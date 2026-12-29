@@ -104,7 +104,8 @@ pub fn outline(shape: Shape, set: &Tools, size: f64, at: [f64; 2], ink: Color) -
 }
 
 pub fn drag(c: &mut Canvas, d: &Drag, tx: &mut Tx) {
-    let at = c.world([d.x, d.y]);
+    let point = crate::canvas::helpers::ruled(c, d);
+    let at = c.world(point);
     let zoom = c.zoom();
     let pressure = pressure(d);
     let set = &c.kit.now.pencil;

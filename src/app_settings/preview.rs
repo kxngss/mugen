@@ -272,7 +272,9 @@ fn lend(set: Set, value: f64) {
 /// that `Stage::step` would otherwise hold while the board runs.
 #[inline(never)]
 fn invite(color: u32, room: Room) -> Box<Runtime<Canvas>> {
-    let board = Canvas::guest(sample_board::board(color, room.size));
+    let mut board = Canvas::guest(sample_board::board(color, room.size));
+    // The board is so small that it would lie over what the clips show. Its own clip shows it.
+    board.dock.minimap = false;
     let env = Env::new(true, room.dense);
     let mut guest = Runtime::new(board, canvas::window_view::view, room.size.into(), env);
     guest.poll = Some(canvas::frame_loop::poll);
@@ -709,6 +711,10 @@ impl Stage {
             }
             Spot::World(at_x, at_y) => {
                 let [at_x, at_y] = self.board()?.board_view().point([at_x, at_y]);
+                [x + at_x, y + at_y]
+            }
+            Spot::Minimap(at_x, at_y) => {
+                let [at_x, at_y] = canvas::minimap::spot(self.board()?, [at_x, at_y]);
                 [x + at_x, y + at_y]
             }
             Spot::Middle(at_x, at_y) => [x + w / 2.0 + at_x, y + h / 2.0 + at_y],
@@ -1174,6 +1180,37 @@ mod tests {
         let board = show.stage.board().unwrap();
         assert!(!board.objects().is_empty(), "the shapes are drawn");
         assert_eq!(on_and_off::now(), off);
+    }
+
+    #[test]
+    fn the_clips_of_the_helpers_show_what_they_do() {
+        use crate::tools::Tool::Pencil;
+        type Seen = fn(&Canvas) -> bool;
+        let at_home = |c: &Canvas| (c.world_view()[0] + c.world_view()[2]).abs() < 4.0;
+        let clips: [(Part, Seen); 7] = [
+            (Part::PinSettings, |c| c.dock.pinned(Pencil, "ink.size")),
+            (Part::RecentColors, |c| {
+                c.picked() == Pencil && c.kit.now.ink.color == Some(0x3f9468)
+            }),
+            (Part::Minimap, at_home),
+            (Part::SavedViews, at_home),
+            (Part::ZoomSelection, |c| c.zoom() > 2.0),
+            (Part::LockZoom, |c| c.zoom() > 1.1),
+            (Part::EvenSpacing, |c| c.objects()[2].frame.center[0].abs() < 0.1),
+        ];
+        let mut show = Show::new();
+        show.room = super::super::rows::screen(500.0);
+        for alone in [false, true] {
+            on_and_off::only(if alone { &[] } else { Part::ALL });
+            for (part, seen) in clips {
+                show.stage.play(Clip::Part(part));
+                let long = demo_scripts::script(Clip::Part(part)).unwrap().long;
+                show.run(long - 0.3);
+                assert!(seen(show.stage.board().unwrap()), "{part:?}, alone: {alone}");
+                show.stage.stop();
+                show.run(0.1);
+            }
+        }
     }
 
     #[test]

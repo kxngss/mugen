@@ -105,7 +105,9 @@ The one piece of state everything else works on, and what is done with it. Start
 - `canvas/crowd_test.rs`: Times board operations on ten thousand objects in an opt-in performance test.
 - `canvas/cursors.rs`: Picks the pointer over the page and beside it and draws the outlines of the eraser and the nib.
 - `canvas/frame_loop.rs`: `poll`, run at the start of every frame: gives everything with pending work its step. A new thing that must act over time is called from here.
+- `canvas/helpers.rs`: Small aids for looking and drawing: locking the zoom, going back to the view before, saved views, the ruler and keeping the window on top.
 - `canvas/history.rs`: `Edit`, everything that can be undone, and `record`, `undo`, `redo` and `flip`.
+- `canvas/minimap.rs`: A small picture of the whole page in a corner. A click or a drag on it goes there.
 - `canvas/notices.rs`: The one message at a time: what was deleted with its Undo, something said, or something offered.
 - `canvas/page_content.rs`: Reads, tries out and commits changes to the objects and layers of the open page: `try_objects`, `commit_objects`, `commit_pages`.
 - `canvas/page_list.rs`: Adds, shows, renames, tints, reorders, clears and deletes pages.
@@ -132,6 +134,7 @@ What a press or drag on the board does, what each tool can be set to, and the sm
 - `tools/data.rs`: Places tables and charts, edits their cells and adds, moves and removes rows and columns.
 - `tools/data/cell_controls.rs`: The bar of the open cells, the sheet with a chart's numbers and the buttons that add rows and columns.
 - `tools/eraser.rs`: Tracks the eraser footprint and commits or cancels partial cuts, whole-object removal and area erasure.
+- `tools/eyedropper.rs`: Taking a colour from an object on the board, and the colours that were used last.
 - `tools/field.rs`: Describes each setting once for the controls, search, reset, presets and saved preferences.
 - `tools/hide_objects.rs`: Hiding objects behind a marker and showing them again. `Stack::shown` puts markers in for everything that is not the board itself.
 - `tools/image.rs`: Loads pictures and sounds from files, drops or pastes and handles crop grips and previews on the board.
@@ -250,6 +253,7 @@ The bar with the tools, and the panel with the settings of the picked one.
 - `toolbar/panel/math_modes.rs`: The switch between what the Math tool does, and downloading the reader of handwriting.
 - `toolbar/panel/preset_list.rs`: The presets of the tool and keeping a new one.
 - `toolbar/panel/sample_drawing.rs`: The sample at the top: what the tool draws with its present settings.
+- `toolbar/panel/section_icons.rs`: The icon that each section of a tool's settings goes by, after Lucide's.
 - `toolbar/picker.rs`: Displays searchable shape categories and handles favorites and selection.
 - `toolbar/props.rs`: Draws pens, erasers and shape cards that reflect the current preset, selection and bar orientation.
 - `toolbar/tests.rs`: Checks buttons, order, edges, messages and narrow windows.

@@ -3,17 +3,18 @@
 
 use super::preview::{self, Clip};
 use super::area_face::Face;
-use super::categories::SEARCH as LENS;
+use super::Tab;
+use super::categories::{self, SEARCH as LENS};
 use super::rows::{CLIP, nothing, play, screen};
 use super::setting_list::Told;
 use super::window::{Dialog, hover, point, reveal, tell, toggle_clip, visit};
 use crate::app::features::places::{Brought, Named, Place};
 use crate::app::features::{self, Feature, Part};
 use crate::canvas::Canvas;
-use crate::interface::dialog_controls::{icon, icon_button, idle, joined, rises, switch};
-use crate::interface::dialog_parts::{FIELD, PANEL, SMALL, framed};
+use crate::interface::dialog_controls::{button, icon, icon_button, idle, joined, rises, switch};
+use crate::interface::dialog_parts::{FIELD, PANEL, SMALL, framed, segmented};
 use crate::interface::motion::{COME, CREASE, HOVER, LEAVE, SAY};
-use crate::interface::panel_controls::{CHEVRON, label, pressable};
+use crate::interface::panel_controls::{CHEVRON, FOLD_ALL, UNFOLD_ALL, label, pressable};
 use crate::interface::pointers::dress;
 use crate::interface::theme::area::Area;
 use rune::{Anim, Color, Cursor, El, TextStyle, Transition, Tx, col, el, row, text, text_input};
@@ -33,6 +34,20 @@ const SIDES: f32 = 30.0;
 /// The room for the clip on a card `width` points wide.
 pub fn clip_room(width: f32) -> [f32; 2] {
     screen((width - SIDES).max(0.0))
+}
+
+/// The colour that the section titled `section` goes by.
+pub fn hue(section: &str, a: &Area) -> Color {
+    let mut sections: Vec<&str> = Feature::ALL.iter().map(|one| one.section()).collect();
+    sections.dedup();
+    let at = sections.iter().position(|one| *one == section);
+    a.section(at.unwrap_or_default())
+}
+
+/// The icon of a feature in the colour of its section, faded while it is off.
+fn sign_color(feature: Feature, on: bool, a: &Area) -> Color {
+    let color = hue(feature.section(), a);
+    if on { color } else { color.alpha(0.4) }
 }
 
 fn named(words: &str, a: &Area) -> El {
@@ -68,18 +83,18 @@ fn part_switch(c: &Canvas, part: Part, a: &Area) -> El {
 
 /// A line of the list. Its switch works by itself, and the rest of it leads to the page.
 pub fn line(c: &Canvas, told: Told, width: f32, a: &Area) -> El {
-    let (sign, note, held, control) = match told {
+    let (feature, note, held, control) = match told {
         Told::Feature(feature) => {
             let (on, all) = (feature.count(), feature.parts().len());
             let some = (on > 0 && on < all)
                 .then(|| tr!("features.count_of_total", count = on, total = all));
             let control = main_switch(c, feature, a);
-            (feature.icon(), some, features::on_and_off::stuck(c, feature), control)
+            (feature, some, features::on_and_off::stuck(c, feature), control)
         }
         Told::Part(part) => {
             let of = tr!("features.in_name", name = part.feature().name());
             let control = part_switch(c, part, a);
-            (part.feature().icon(), Some(of), features::on_and_off::held(c, part), control)
+            (part.feature(), Some(of), features::on_and_off::held(c, part), control)
         }
         _ => return el(),
     };
@@ -120,7 +135,7 @@ pub fn line(c: &Canvas, told: Told, width: f32, a: &Area) -> El {
     .py(9.0)
     .gap(12.0)
     .radius(SMALL)
-    .child(icon(sign, 18.0, if on { a.ink } else { a.icon }))
+    .child(icon(feature.icon(), 18.0, sign_color(feature, on, a)))
     .child(words)
     .child(onward(a))
     .child(control)
@@ -219,6 +234,93 @@ pub fn search(dialog: &Dialog, width: f32, a: &Area) -> El {
                 }),
         );
     el().key("features-search").w(width).pb(16.0).child(field)
+}
+
+/// Shows all features or only those that are on, and turns everything on, or off once it all is.
+pub fn filter(c: &Canvas, dialog: &Dialog, width: f32, a: &Area) -> El {
+    let choices = [
+        ("features-show-all", tr!("features.filter_all")),
+        ("features-show-on", tr!("features.filter_on")),
+    ];
+    let shown = segmented(
+        tr!("features.show"),
+        choices,
+        usize::from(c.app_shell.only_on),
+        200.0_f32.min(width),
+        a,
+        |c, i| {
+            c.app_shell.only_on = i == 1;
+            c.app_shell.save(c.presets.prefs_mut());
+        },
+    );
+    let every = Part::ALL.iter().all(|part| part.is_on());
+    let words = if every {
+        tr!("features.turn_off_all")
+    } else {
+        tr!("features.turn_on_all")
+    };
+    let turn = button("features-turn-all", words, a, move |c, tx| {
+        let had = features::on_and_off::now();
+        features::on_and_off::all(c, !every, tx);
+        let left = features::on_and_off::now();
+        tell(c, |d| d.undo = Some([had, left]));
+    });
+    // Offered until a switch is touched again.
+    // It goes by how things were, as turning all off turns the undo off too.
+    let undo = dialog.undo.filter(|[had, left]| {
+        had[Part::UndoAll as usize] && *left == features::on_and_off::now()
+    });
+    let undo = undo.map(|[had, _]| {
+        button("features-undo-all", tr!("features.undo"), a, move |c, tx| {
+            features::on_and_off::restore(c, had, tx);
+            tell(c, |d| d.undo = None);
+        })
+    });
+    row()
+        .key("features-filter")
+        .w(width)
+        .pb(16.0)
+        .gap(12.0)
+        .items_center()
+        .justify_between()
+        .flex_wrap()
+        .child(shown)
+        .child(
+            row()
+                .gap(8.0)
+                .items_center()
+                .children(undo)
+                .child(turn)
+                // A search shows every section unfolded, so there is nothing to fold then.
+                .children(
+                    (dialog.sifted().is_empty() && features::places::has("panel-fold-all"))
+                        .then(|| fold_all(c, a)),
+                ),
+        )
+}
+
+/// Unfolds every section if one is folded, and folds them all otherwise.
+fn fold_all(c: &Canvas, a: &Area) -> El {
+    let mut ids: Vec<String> = Feature::ALL
+        .iter()
+        .map(|one| categories::id((Tab::Features, one.section())))
+        .collect();
+    ids.dedup();
+    let folded = ids.iter().any(|id| c.app_shell.turned(id));
+    let (words, sign) = if folded {
+        (tr!("features.expand_all"), UNFOLD_ALL)
+    } else {
+        (tr!("features.collapse_all"), FOLD_ALL)
+    };
+    icon_button("features-fold-all", words, sign, [32.0, 18.0], a, move |c, _| {
+        for id in &ids {
+            if c.app_shell.turned(id) == folded {
+                c.app_shell.turn(id);
+            }
+        }
+        c.app_shell.save(c.presets.prefs_mut());
+        tell(c, Dialog::shut_clip);
+    })
 }
 
 /// A part with its switch, a clip of it at work, and what it adds.
