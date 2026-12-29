@@ -12,7 +12,7 @@ default-features = false
 # startup sound, audio-decode for sounds on the board.
 features = [
     "accessibility", "animated", "bmp", "devtools", "embedded-sans", "gif", "jpeg", "jpeg-encode",
-    "audio-decode", "layer-effects", "native-file-dialog", "png", "retained-paint", "svg", "text-edit", "virtual-list", "webp",
+    "audio-decode", "dx12-backend", "layer-effects", "native-file-dialog", "png", "retained-paint", "svg", "text-edit", "virtual-list", "webp",
     "wgsl-compiler", "windows-media",
 ]
 
