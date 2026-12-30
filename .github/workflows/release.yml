@@ -10,7 +10,7 @@ jobs:
   windows:
     # This image comes with Inno Setup.
     runs-on: windows-2022
-    timeout-minutes: 90
+    timeout-minutes: 180
     env:
       # So that Mugen starts on a computer without the Visual C++ runtime.
       RUSTFLAGS: -C target-feature=+crt-static
