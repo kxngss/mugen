@@ -8,7 +8,7 @@
 <h1 align="center">Mugen 0.1</h1>
 
 <p align="center">
-  An infinite whiteboard with infinite features
+  One board for everything you need
 </p>
 
 <p align="center">
@@ -33,8 +33,8 @@
   </picture>
 </p>
 
-> [!WARNING]
-> **Beta:** Mugen is still in early development, so expect a lot of bugs. If you want to contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
+> [!NOTE]
+> **Beta:** Mugen is young and you may run into bugs. Reports and contributions are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 > [!NOTE]
 > **AI:** The development of Mugen is assisted by AI. Using Mugen doesn't require AI, though: everything is built in, and the math solver works by rules. Only handwriting recognition, speech to text and reading aloud use AI models. They are optional downloads that run on your own computer. If AI-assisted development is not to your liking, then don't use Mugen. It is your choice.
