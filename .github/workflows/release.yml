@@ -1,0 +1,75 @@
+# Tests and builds Mugen for Windows and Linux. A pushed tag such as v0.1.0 also makes a draft
+# release with the downloads. Started by hand from the Actions tab, it only builds them.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  windows:
+    # This image comes with Inno Setup.
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      # So that Mugen starts on a computer without the Visual C++ runtime.
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: cargo test --all-targets
+      - run: cargo build --release
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "The tag is $env:GITHUB_REF_NAME, but Cargo.toml says $version."
+          }
+          New-Item -ItemType Directory dist | Out-Null
+          Compress-Archive target/release/mugen.exe, LICENSE, assets/licenses.txt "dist/Mugen-$version-windows-x64.zip"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$version" installer\mugen.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libxkbcommon-dev libwayland-dev libx11-dev libgtk-3-dev
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - run: cargo test --all-targets
+      - run: cargo build --release
+      - name: Package
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[0].version')
+          mkdir dist
+          cp target/release/mugen LICENSE assets/licenses.txt dist/
+          tar -czf "Mugen-$version-linux-x64.tar.gz" -C dist mugen LICENSE licenses.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: Mugen-*.tar.gz
+
+  draft:
+    if: github.ref_type == 'tag'
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --draft --title "Mugen ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

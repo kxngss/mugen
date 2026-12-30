@@ -27,6 +27,7 @@ assets/           built into the program: icon/, sounds/, tables/ (countries, fl
 AGENTS.md         how agents work here: commands, conventions, limits
 design.md         how windows and controls look
 docs/             FEATURES.md, the list of everything Mugen can do, and images/, the pictures of README.md
+installer/        the Windows installer, built by the release workflow in .github/workflows/
 scripts/          commands for checking and cleaning up, see "Scripts"
 src/
   main.rs         starts the app

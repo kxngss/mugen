@@ -112,7 +112,7 @@ Every feature has its own switch, and a short clip shows what it does. Right-cli
 
 ## Install
 
-Downloads for Windows and Linux are on the [releases page](https://github.com/kxngss/mugen/releases). There is no installer yet: unpack and run. Mugen is developed and used on Windows.
+Downloads for Windows and Linux are on the [releases page](https://github.com/kxngss/mugen/releases). On Windows, run the setup file, or unpack the zip. On Linux, unpack the archive. Mugen is developed and used on Windows.
 
 To build it yourself instead, follow the steps below.
 
