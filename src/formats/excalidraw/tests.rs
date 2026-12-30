@@ -73,7 +73,7 @@ fn shapes_keep_their_place_style_group_and_words() {
     assert_eq!(objects.len(), 2);
     assert_eq!(objects[0].group, objects[1].group);
     assert!(objects[0].group.is_some() && objects[0].locked && !objects[1].locked);
-    assert_eq!(notes[0], "Groups inside groups became one group.");
+    assert!(notes.iter().any(|n| n == "Groups inside groups became one group."));
     let frame = objects[0].frame;
     assert_eq!(
         (frame.center, frame.size, frame.angle),

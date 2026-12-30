@@ -139,15 +139,15 @@ fn a_way_across_another_row_does_not_close_the_entries() {
         assert_eq!(open(&app), ["canvas"]);
 
         // Who stops on the other row means it, and so does who goes straight there.
-        let from = [from[0], row[1] + 26.0];
+        let from = [from[0], row[1] + 4.0];
         app.pointer_move(from[0], from[1]);
         run(&mut app, 0.1);
         let step = if right { 9.0 } else { -9.0 };
-        app.pointer_move(from[0] + step, from[1] + 6.0);
+        app.pointer_move(from[0] + step, from[1] - 6.0);
         app.frame(FRAME);
         assert_eq!(open(&app), ["canvas"]);
         run(&mut app, 0.4);
-        assert!(open(&app).is_empty() && app.state.file.menu);
+        assert!(open(&app) == ["file"] && app.state.file.menu);
     }
 }
 
