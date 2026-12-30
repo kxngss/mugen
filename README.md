@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<h1 align="center">Mugen</h1>
+<h1 align="center">Mugen 0.1</h1>
 
 <p align="center">
   An infinite whiteboard with infinite features
@@ -112,7 +112,9 @@ Every feature has its own switch, and a short clip shows what it does. Right-cli
 
 ## Install
 
-Mugen is at version 0.1.0 and has no installer yet, so you build it yourself. It is developed and used on Windows, and also builds on Linux.
+Downloads for Windows and Linux are on the [releases page](https://github.com/kxngss/mugen/releases). There is no installer yet: unpack and run. Mugen is developed and used on Windows.
+
+To build it yourself instead, follow the steps below.
 
 You need [Rust](https://rustup.rs) and [Git](https://git-scm.com). The right version of Rust is picked for you.
 
