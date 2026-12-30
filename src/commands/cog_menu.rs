@@ -98,6 +98,10 @@ fn nears(from: [f32; 2], to: [f32; 2], [l, t, w, h]: [f32; 4]) -> Option<bool> {
     } else {
         (-1.0, l + w)
     };
+    // From between its sides, the pointer is leaving it and not on its way to it.
+    if (l..=l + w).contains(&from[0]) {
+        return Some(false);
+    }
     let step = (to[0] - from[0]) * way;
     if step == 0.0 {
         return None;

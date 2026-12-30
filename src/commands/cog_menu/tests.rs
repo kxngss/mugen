@@ -161,4 +161,6 @@ fn only_steps_towards_a_box_count() {
     let left = [-200.0, 0.0, 200.0, 150.0];
     assert_eq!(nears([100.0, 10.0], [90.0, 20.0], left), Some(true));
     assert_eq!(nears([100.0, 10.0], [110.0, 10.0], left), Some(false));
+    // Out of the box, from its far half.
+    assert_eq!(nears([350.0, 10.0], [340.0, 10.0], right), Some(false));
 }
