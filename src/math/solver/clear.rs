@@ -35,7 +35,7 @@ pub(super) fn hidden(line: &Node, name: &str) -> bool {
     line.any(&|node| {
         below(node, name)
             || match &node.kind {
-                Root(..) | Call(..) | Log(..) => node.has(name),
+                Root(..) | Call(..) | Log(..) | Choose(..) => node.has(name),
                 Pow(_, times) => times.has(name),
                 _ => false,
             }

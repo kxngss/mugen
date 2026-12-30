@@ -19,7 +19,7 @@ pub fn differentiate(story: &mut Story, name: &str) -> Result<End, Stuck> {
         };
         let left = Node::var(prime);
         let from = story.now.sides().map(|(_, left, _)| left.id);
-        let slope = Node::new(Slope(Box::new(right.clone()), name.into()));
+        let slope = Node::new(Slope(Box::new(right.clone()), name.into(), false));
         let groups = vec![group(from, [left.id])];
         story.add(
             Node::rel(sign, left, slope),
@@ -45,6 +45,28 @@ pub fn differentiate(story: &mut Story, name: &str) -> Result<End, Stuck> {
     Err(crate::interface::i18n::label(UNKNOWN).into())
 }
 
+/// The letter of the derivatives in a term, if they are all there is to work out in it.
+pub(super) fn only(node: &Node) -> Option<String> {
+    fn gather(node: &Node, all: &mut Vec<Option<String>>) {
+        match &node.kind {
+            // Partial derivatives may be by several letters, one after the other.
+            Slope(_, name, false) => all.push(Some(name.clone())),
+            Slope(_, name, true) => all.push(Some(format!(r"\partial {name}"))),
+            Area(..) | Sum(..) | Limit(..) | Reach(..) => all.push(None),
+            _ => {}
+        }
+        node.parts().into_iter().for_each(|part| gather(part, all));
+    }
+    let mut all = Vec::new();
+    gather(node, &mut all);
+    let first = all.first()?.clone();
+    let partial = |own: &Option<String>| own.as_ref()?.strip_prefix(r"\partial ").map(str::to_owned);
+    if let Some(name) = partial(&first) {
+        return all.iter().all(|own| partial(own).is_some()).then_some(name);
+    }
+    all.iter().all(|own| *own == first).then_some(first)?
+}
+
 /// How many derivatives are inside each other.
 fn deep(node: &Node) -> usize {
     let inside = node.parts().into_iter().map(deep).max().unwrap_or(0);
@@ -54,7 +76,7 @@ fn deep(node: &Node) -> usize {
 /// The derivatives in a line that have no other one inside.
 fn slopes(node: &Node) -> Vec<Node> {
     match &node.kind {
-        Slope(inside, _) if deep(inside) == 0 => vec![node.clone()],
+        Slope(inside, ..) if deep(inside) == 0 => vec![node.clone()],
         _ => node.parts().into_iter().flat_map(slopes).collect(),
     }
 }
@@ -127,15 +149,15 @@ fn known(node: &Node, name: &str) -> Option<(Node, Node)> {
 
 fn step(story: &mut Story) -> Result<(), Stuck> {
     let all = slopes(&story.now);
-    let of = |node: Node, name: &str| Node::new(Slope(Box::new(node), name.into()));
     let mut next = story.now.clone();
     let mut groups: Vec<Group> = Vec::new();
     // Sums come apart first, all of them at once.
     for slope in &all {
-        let Slope(inside, name) = &slope.kind else {
+        let Slope(inside, name, partial) = &slope.kind else {
             continue;
         };
         let Add(terms) = &inside.kind else { continue };
+        let of = |node: Node, name: &str| Node::new(Slope(Box::new(node), name.into(), *partial));
         let apart = terms.iter().map(|term| match &term.kind {
             Neg(a) => of((**a).clone(), name).minus(),
             _ => of(term.clone(), name),
@@ -153,7 +175,7 @@ fn step(story: &mut Story) -> Result<(), Stuck> {
     }
     let mut powers = false;
     for slope in &all {
-        let Slope(inside, name) = &slope.kind else {
+        let Slope(inside, name, _) = &slope.kind else {
             continue;
         };
         if let Some(done) = single(inside, name) {
@@ -183,9 +205,10 @@ fn step(story: &mut Story) -> Result<(), Stuck> {
         return Ok(());
     }
     let slope = &all[0];
-    let Slope(inside, name) = &slope.kind else {
+    let Slope(inside, name, partial) = &slope.kind else {
         return Err(crate::interface::i18n::label(UNKNOWN).into());
     };
+    let of = |node: Node, name: &str| Node::new(Slope(Box::new(node), name.into(), *partial));
     let still = |node: &Node| !node.has(name);
     let (to, what, why) = match &inside.kind {
         Neg(a) => (

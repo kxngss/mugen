@@ -3,7 +3,7 @@
 //! more than anything else.
 
 use super::node::Kind::*;
-use super::node::{Node, Q};
+use super::node::{Node, Q, Side};
 
 type Of<'a> = &'a dyn Fn(&str) -> Option<f64>;
 
@@ -21,13 +21,129 @@ pub(super) fn slope(node: &Node, name: &str, of: Of) -> Option<f64> {
     all.get(1).copied().filter(|value| value.is_finite())
 }
 
-/// What a term comes close to when a letter goes to a number.
-// shortcut: limits to infinity and those from one side have no value here. Put 1/h in for the
-// letter when they are wanted.
-pub(super) fn limit(node: &Node, name: &str, to: &Node, of: Of) -> Option<f64> {
-    let to = to.value(of).filter(|to| to.is_finite())?;
-    let all = powers(node, name, to, TERMS, of)?;
-    all.first().copied().filter(|value| value.is_finite())
+/// What a term comes close to when a letter goes to a number, or for ever on.
+pub(super) fn limit(node: &Node, name: &str, to: &Node, side: Side, of: Of) -> Option<f64> {
+    let to = to.value(of).filter(|to| !to.is_nan())?;
+    if to.is_finite()
+        && let Some(all) = powers(node, name, to, TERMS, of)
+        && let Some(value) = all.first().copied().filter(|value| value.is_finite())
+    {
+        return Some(value);
+    }
+    let ends: Option<Vec<f64>> =
+        ways(to, side).iter().map(|way| end_of(&walk(node, name, to, *way, of))).collect();
+    let ends = ends?;
+    let same = ends.iter().all(|end| {
+        *end == ends[0] || end.is_finite() && (end - ends[0]).abs() <= 1e-5 * end.abs().max(1.0)
+    });
+    // Nothing is told apart from zero this close to it.
+    same.then_some(if ends[0].abs() < 1e-9 { 0.0 } else { ends[0] })
+}
+
+/// The ways to a place that count.
+fn ways(to: f64, side: Side) -> &'static [f64] {
+    match side {
+        _ if to.is_infinite() => &[1.0],
+        Side::Both => &[1.0, -1.0],
+        Side::Above => &[1.0],
+        Side::Below => &[-1.0],
+    }
+}
+
+/// The values on the way to a place, each step half as far from it as the last or twice as far out.
+fn walk(node: &Node, name: &str, to: f64, way: f64, of: Of) -> Vec<f64> {
+    let at = |k: i32| match to.is_finite() {
+        true => to + way * 0.3 * 0.5f64.powi(k),
+        false => to.signum() * 3.0 * 2f64.powi(k),
+    };
+    let value = |k: i32| {
+        node.value(&|letter: &str| if letter == name { Some(at(k)) } else { of(letter) })
+    };
+    // Where it only has no value at first, as in a logarithm, that does not matter.
+    let all = (0..25).map(|k| value(k).unwrap_or(f64::NAN));
+    all.skip_while(|value| value.is_nan()).take_while(|value| !value.is_nan()).collect()
+}
+
+/// Where a row of numbers ends that comes closer and closer to something, or grows for ever.
+fn end_of(all: &[f64]) -> Option<f64> {
+    if let Some(value) = all.iter().copied().find(|value| value.is_infinite()) {
+        let before = all.iter().position(|one| *one == value)?;
+        let grows = before >= 2 && all[before - 1] * value.signum() > all[before - 2] * value.signum();
+        return (grows && all[before..].iter().all(|one| *one == value)).then_some(value);
+    }
+    if all.len() < 6 {
+        return None;
+    }
+    let last = &all[all.len() - 6..];
+    let steps: Vec<f64> = last.windows(2).map(|pair| pair[1] - pair[0]).collect();
+    let out = last.windows(2).all(|pair| pair[1].abs() > pair[0].abs() && pair[0] * pair[1] > 0.0);
+    if out && steps.windows(2).all(|pair| pair[1] / pair[0] > 0.95) && last[5].abs() > 3.0 {
+        return Some(f64::INFINITY.copysign(last[5]));
+    }
+    // What is left shrinks by the same share every time, which says where it ends.
+    let guesses: Vec<f64> = all
+        .windows(3)
+        .map(|part| {
+            let (a, b) = (part[1] - part[0], part[2] - part[1]);
+            if b == 0.0 || (b - a).abs() < 1e-14 * part[2].abs() || b.abs() >= a.abs() {
+                if b.abs() <= 1e-12 * part[2].abs().max(1e-300) { part[2] } else { f64::NAN }
+            } else {
+                part[2] - b * b / (b - a)
+            }
+        })
+        .collect();
+    let best = guesses.windows(3).map(|part| {
+        let apart = (part[2] - part[1]).abs().max((part[1] - part[0]).abs());
+        (apart, part[2])
+    });
+    let (apart, value) = best.filter(|(apart, _)| !apart.is_nan()).min_by(|a, b| a.0.total_cmp(&b.0))?;
+    (apart <= 1e-6 * value.abs().max(1.0)).then_some(value)
+}
+
+/// Whether a term comes close to something at all, or nothing if that cannot be told.
+pub(super) fn settles(node: &Node, name: &str, to: &Node, side: Side) -> Option<bool> {
+    let of = |_: &str| None;
+    if limit(node, name, to, side, &of).is_some() {
+        return Some(true);
+    }
+    let to = to.value(&of).filter(|to| !to.is_nan())?;
+    let ways = ways(to, side);
+    let ends: Vec<_> = ways.iter().map(|way| end_of(&walk(node, name, to, *way, &of))).collect();
+    if let [Some(a), Some(b)] = ends[..] {
+        return Some(a == b);
+    }
+    // It goes up and down as far as before, however close it is.
+    let wide = |from: f64| {
+        let all = (0..400).filter_map(|i| {
+            let far = from * (1.0 + f64::from(i) / 40.0);
+            let x = if to.is_finite() { to + ways[0] / far } else { to.signum() * far };
+            node.value(&|own| (own == name).then_some(x)).filter(|value| value.is_finite())
+        });
+        let (low, high) = all.fold((f64::MAX, f64::MIN), |(low, high), one| (low.min(one), high.max(one)));
+        high - low
+    };
+    let all = [1e2, 1e3, 1e4].map(wide);
+    (all[0] > 0.1 && all[1] > 0.8 * all[0] && all[2] > 0.8 * all[1]).then_some(false)
+}
+
+/// Whether a term comes closer to a number all the way, too slowly to tell where it ends.
+pub(super) fn nears(node: &Node, name: &str, to: &Node, side: Side, of: Of, said: f64) -> bool {
+    let Some(to) = to.value(of).filter(|to| !to.is_nan() && said.is_finite()) else {
+        return false;
+    };
+    ways(to, side).iter().all(|way| {
+        let gap = |far: i32| {
+            let far = 10f64.powi(far);
+            let x = if to.is_finite() { to + way / far } else { to.signum() * far };
+            let own = |letter: &str| if letter == name { Some(x) } else { of(letter) };
+            node.value(&own).map_or(f64::NAN, |value| (value - said).abs())
+        };
+        // Close to any other number than zero there is not enough room for more.
+        let most = if to.is_finite() && to != 0.0 { 12 } else { 200 };
+        let all: Vec<f64> = (1..=8).map(|k| gap(most * k / 8)).collect();
+        let closer = all.windows(2).all(|pair| pair[1] < pair[0] || pair[1] == 0.0);
+        closer && all[7] < 0.2 * all[0]
+    })
 }
 
 /// The area under a term, or nothing where that is not certain.
@@ -59,6 +175,37 @@ pub(super) fn area(node: &Node, name: &str, ends: &[Node; 2], of: Of) -> Option<
         last = next;
     }
     None
+}
+
+/// The area up to an open end, or nothing where that is not certain. It is cut into pieces that get
+/// longer and longer on the way out, or shorter and shorter close to an end without a value.
+pub(super) fn open_area(node: &Node, name: &str, ends: &[Node; 2], of: Of) -> Option<f64> {
+    let (low, high) = (ends[0].value(of)?, ends[1].value(of)?);
+    let middle = match (low.is_finite(), high.is_finite()) {
+        (true, true) => (low + high) / 2.0,
+        (true, false) => low + 1.0,
+        (false, true) => high - 1.0,
+        _ => 0.0,
+    };
+    let to = |end: f64| -> Option<f64> {
+        let at = |k: i32| match end.is_finite() {
+            true => end + (middle - end) * 0.5f64.powi(k),
+            false => middle + end.signum() * (2f64.powi(k) - 1.0),
+        };
+        let number = |x: f64| Node::new(Fixed("e", x));
+        let mut all = Vec::new();
+        let mut sum = 0.0;
+        for k in 0..30 {
+            let Some(next) = area(node, name, &[number(at(k)), number(at(k + 1))], of) else {
+                break;
+            };
+            sum += next;
+            all.push(sum);
+        }
+        end_of(&all)
+    };
+    let whole = to(high)? - to(low)?;
+    (!whole.is_nan()).then_some(whole)
 }
 
 /// The area under a term that goes on for ever. The steps get longer and longer on the way out, and
@@ -137,6 +284,46 @@ pub(super) fn total(node: &Node, name: &str, ends: &[Node; 2], of: Of) -> Option
     let speed = (half / last.abs()).log2();
     (signs(false) && speed > 1.05)
         .then(|| sum + last * (low + LONGEST - 1) as f64 / (speed - 1.0) - last / 2.0)
+}
+
+/// Whether a sum gets larger than any number, by what it is after ever more terms.
+pub(super) fn grows(node: &Node, of: Of) -> bool {
+    let Sum(inside, name, ends) = &node.kind else {
+        return false;
+    };
+    let Some(low) = ends[0].value(of) else {
+        return false;
+    };
+    let (mut sum, mut all) = (0.0, Vec::new());
+    for n in 0..20_000u32 {
+        let own = |letter: &str| if letter == name { Some(low + f64::from(n)) } else { of(letter) };
+        let Some(term) = inside.value(&own) else {
+            return false;
+        };
+        sum += term;
+        if (n + 1).is_power_of_two() {
+            all.push(sum);
+        }
+    }
+    end_of(&all).is_some_and(f64::is_infinite)
+}
+
+/// Whether the terms of a sum without an end get as small as they have to.
+pub(super) fn shrinks(node: &Node, of: Of) -> Option<bool> {
+    let Sum(inside, name, ends) = &node.kind else {
+        return None;
+    };
+    if ends[1].value(of)?.is_finite() {
+        return None;
+    }
+    let low = ends[0].value(of)?;
+    let term = |n: f64| {
+        let own = |letter: &str| if letter == name { Some(low + n) } else { of(letter) };
+        inside.value(&own).map(f64::abs)
+    };
+    let all = [term(20.0)?, term(40.0)?, term(80.0)?, term(160.0)?];
+    let least = all.iter().fold(f64::MAX, |least, one| least.min(*one));
+    Some(!(least > 0.0 && all.windows(2).all(|pair| pair[1] >= pair[0] * 0.999)))
 }
 
 fn times(a: &Powers, b: &Powers) -> Powers {
@@ -328,7 +515,7 @@ fn powers(node: &Node, name: &str, x: f64, many: usize, of: Of) -> Option<Powers
                 _ => return None,
             }
         }
-        Slope(inside, letter) if letter == name => {
+        Slope(inside, letter, _) if letter == name => {
             let all = powers(inside, name, x, many + 1, of)?;
             (1..all.len()).map(|k| k as f64 * all[k]).collect()
         }

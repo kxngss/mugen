@@ -4,25 +4,43 @@
 //! No answer leaves here unchecked: real numbers have to fit it and the problem alike.
 
 mod area;
+mod area_waves;
 mod branch;
+mod cases;
 mod check;
 mod clear;
+mod complex;
+mod complex_roots;
+mod counting;
 mod curves;
+mod differential;
+mod differential_check;
+mod eigen;
 mod equation;
 mod exponents;
 mod factor;
+mod fractions;
 pub mod graph;
+mod grids;
 mod higher;
+mod improper;
 mod inequality;
+mod limit;
+mod matrix;
 mod mixed;
 mod more_equations;
 mod near;
 mod node;
+mod pair;
 pub mod quadratic;
+mod ranges;
 mod read;
+mod rows;
+mod second_order;
 mod series;
 mod simplify;
 mod slope;
+mod sums;
 pub mod symbolic;
 pub mod two_equations;
 mod term;
@@ -95,6 +113,27 @@ pub enum Task {
     Slope(String),
     /// The integral by a letter.
     Area(String),
+    /// All limits in a term.
+    Limit,
+    /// A number with an imaginary part as `a+bi`.
+    Complex,
+    /// The same by its size and angle.
+    Polar,
+    /// All answers of an equation, those with an imaginary part too.
+    Roots(String),
+    /// The exact value of a long sum.
+    Sum,
+    /// A term with matrices or vectors in it.
+    Matrix,
+    Determinant,
+    Inverse,
+    /// The rows of a matrix brought down to steps.
+    Reduce,
+    Transpose,
+    /// The eigenvalues of a matrix, with their vectors.
+    Eigen,
+    /// A function from an equation with its derivatives, and the letter it depends on.
+    Function([String; 2]),
     /// The rounded value of a term without letters.
     Value,
 }
@@ -109,6 +148,20 @@ impl Task {
             Self::Factor => tr!("solve.factor").into(),
             Self::Slope(letter) => tr!("solve.differentiate_by_term", term = said(letter)),
             Self::Area(_) => tr!("solve.integrate").into(),
+            Self::Complex => tr!("solve.complex.write_as_a_bi").into(),
+            Self::Polar => tr!("solve.complex.write_with_size_and_angle").into(),
+            Self::Roots(letter) => {
+                tr!("solve.complex.solve_with_complex_numbers", term = said(letter))
+            }
+            Self::Matrix => tr!("solve.matrix.work_it_out").into(),
+            Self::Determinant => tr!("solve.matrix.work_out_the_determinant").into(),
+            Self::Inverse => tr!("solve.matrix.find_the_inverse").into(),
+            Self::Reduce => tr!("solve.matrix.reduce_the_rows").into(),
+            Self::Transpose => tr!("solve.matrix.transpose").into(),
+            Self::Eigen => tr!("solve.eigen.find_the_eigenvalues").into(),
+            Self::Function(_) => tr!("solve.differential.solve_the_equation").into(),
+            Self::Sum => tr!("solve.sums.work_out_the_sum").into(),
+            Self::Limit => tr!("solve.limit.find_the_limit").into(),
             Self::Value => tr!("solve.mixed.work_out_the_value").into(),
         }
     }
@@ -293,6 +346,19 @@ fn alone(node: &Node, name: &str) -> bool {
 
 /// What might be done with a formula, before anybody tried.
 fn tasks(given: &read::Given) -> Result<Vec<Task>, String> {
+    if matrix::has(&given.node) {
+        if given.slope.is_some() || given.sought.is_some() {
+            return Err(crate::interface::i18n::label(UNKNOWN).into());
+        }
+        if matrix::is_equation(&given.node) {
+            let (_, system) = matrix::equations(&given.node, Style::American)?;
+            return tasks(&read::Given::of(system));
+        }
+        return matrix::tasks(&given.node);
+    }
+    if let Some(sought) = &given.sought {
+        return Ok(vec![Task::Function(sought.clone())]);
+    }
     if let Some(name) = &given.slope {
         return Ok(vec![Task::Slope(name.clone())]);
     }
@@ -302,19 +368,36 @@ fn tasks(given: &read::Given) -> Result<Vec<Task>, String> {
     let imaginary = mixed::is_imaginary(node);
     let own = |name: &&String| !name.contains('(') && !(imaginary && *name == "i");
     let letters = || letters.iter().filter(own).cloned();
+    let apart = |node: &Node| matches!(node.kind, Kind::Rel(..) | Kind::List(..));
     match &node.kind {
         Kind::Area(_, name, _) => Ok(vec![Task::Area(name.clone()), Task::Value]),
-        Kind::Slope(_, name) => Ok(vec![Task::Slope(name.clone())]),
-        _ if !matches!(node.kind, Kind::Rel(..) | Kind::List(..)) && mixed::is_large(node) => {
-            Ok(vec![Task::Value])
-        }
+        _ if !apart(node) && let Some(name) = slope::only(node) => Ok(vec![Task::Slope(name)]),
+        _ if !apart(node) && sums::only(node) => Ok(vec![Task::Sum, Task::Value]),
+        _ if !apart(node) && limit::only(node) => Ok(vec![Task::Limit, Task::Value]),
+        _ if !apart(node) && mixed::is_large(node) => Ok(vec![Task::Value]),
         Kind::List(_, all) => {
             let equations = all
                 .iter()
                 .all(|one| matches!(one.kind, Kind::Rel(Sign::Equal, ..)));
-            if equations && all.len() == 2 && letters().count() == 2 {
+            let names: Vec<String> = letters().collect();
+            // More letters than equations only have an answer if all of them are looked for. `a` next
+            // to `x` is most likely a number somebody else knows.
+            let sought = |name: &&String| "xyzuvw".contains(name.as_str());
+            let alike = names.iter().all(|name| sought(&name) == sought(&&names[0]));
+            if let ([name], 2..=5) = (&names[..], all.len())
+                && all.iter().all(|one| matches!(one.kind, Kind::Rel(..) | Kind::List(..)))
+            {
+                if ranges::is_answer(node, name) {
+                    return Err(tr!("solve.this_is_already_solved").into());
+                }
+                Ok(vec![Task::Solve(name.clone())])
+            } else if equations && all.len() == 2 && names.len() == 2 {
                 Ok(vec![Task::Both])
-            } else if equations && (3..=5).contains(&all.len()) && letters().count() == all.len() {
+            } else if equations
+                && (2..=5).contains(&all.len())
+                && (2..=6).contains(&names.len())
+                && (names.len() <= all.len() || alike)
+            {
                 Ok(vec![Task::System])
             } else if equations {
                 Err(tr!("solve.i_can_solve_two_equations_with_two").into())
@@ -351,7 +434,18 @@ fn tasks(given: &read::Given) -> Result<Vec<Task>, String> {
             if all.is_empty() {
                 all.extend(letters().map(Task::Solve));
             }
+            // `i` may also be the root of -1, which is for whoever asks to say.
+            let mut others = letters().filter(|name| name != "i");
+            if let (Some(name), None, Sign::Equal) = (others.next(), others.next(), *sign)
+                && complex_roots::is_wanted(node, &name)
+                && !complex_roots::is_answer(node, &name)
+            {
+                all.push(Task::Roots(name));
+            }
             Ok(all)
+        }
+        _ if complex::is_number(node) => {
+            Ok(vec![Task::Complex, Task::Polar, Task::Simplify, Task::Factor])
         }
         _ => Ok(vec![Task::Simplify, Task::Factor]),
     }
@@ -427,6 +521,13 @@ pub fn solve(source: &str, task: &Task, style: Style) -> Result<Solution, String
 
 /// The same without help from outside, and without the words around it.
 fn by_rules(given: &read::Given, task: &Task, style: Style) -> Result<(Story, End), String> {
+    if matrix::is_equation(&given.node) {
+        let (mut story, system) = matrix::equations(&given.node, style)?;
+        let (own, end) = by_rules(&read::Given::of(system), task, style)?;
+        story.all.extend(own.all);
+        story.now = own.now;
+        return Ok((story, end));
+    }
     let mut story = Story::new(&given.node, style);
     if given.loose {
         // As the brackets are already gone from what was read, only the line shows them.
@@ -451,6 +552,18 @@ fn by_rules(given: &read::Given, task: &Task, style: Style) -> Result<(Story, En
         Task::Factor => factor::factor(&mut story)?,
         Task::Slope(name) => slope::differentiate(&mut story, name)?,
         Task::Area(name) => area::integrate(&mut story, name)?,
+        Task::Complex => complex::number(&mut story)?,
+        Task::Polar => complex::polar(&mut story)?,
+        Task::Roots(name) => complex_roots::roots(&mut story, name)?,
+        Task::Matrix
+        | Task::Determinant
+        | Task::Inverse
+        | Task::Reduce
+        | Task::Transpose
+        | Task::Eigen => matrix::run(&mut story, task)?,
+        Task::Function([name, letter]) => differential::solve(&mut story, name, letter)?,
+        Task::Sum => sums::sums(&mut story)?,
+        Task::Limit => limit::limits(&mut story)?,
         Task::Value => mixed::value(&mut story)?,
         Task::Solve(name) => equation::solve(&mut story, name)?,
         Task::Both => two_equations::system(&mut story)?,

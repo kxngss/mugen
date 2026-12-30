@@ -1,7 +1,10 @@
 //! Integrals, one rule at a time, with limits or without.
 
 use super::branch::{fresh, put};
+use super::area_waves::{changed, rewritten};
+use super::fractions::{apart, sloped, squared};
 use super::higher::factored;
+use super::improper::{improper, is_improper};
 use super::node::Kind::*;
 use super::node::{Node, Q};
 use super::simplify::{Stuck, anew, simplify};
@@ -21,7 +24,7 @@ fn unknown() -> Stuck {
     label(UNKNOWN).into()
 }
 
-fn of(inside: Node, name: &str) -> Node {
+pub(super) fn of(inside: Node, name: &str) -> Node {
     Node::new(Area(Box::new(inside), name.into(), None))
 }
 
@@ -32,7 +35,7 @@ pub(super) fn integrate(story: &mut Story, name: &str) -> Result<End, Stuck> {
     if inside.has("C") {
         return Err(unknown());
     }
-    let mut own = Story::new(&of(*inside, name), story.style);
+    let mut own = Story::new(&of((*inside).clone(), name), story.style);
     whole(&mut own, name)?;
     let Some(ends) = ends else {
         for change in own.all {
@@ -50,6 +53,9 @@ pub(super) fn integrate(story: &mut Story, name: &str) -> Result<End, Stuck> {
         );
         return Ok(End::Done(None));
     };
+    if is_improper(&inside, name, &ends) {
+        return improper(story, &inside, name, &ends, own);
+    }
     for change in own.all {
         let after = Node::new(Reach(Box::new(change.after), name.into(), ends.clone()));
         story.push(Change { after, ..change });
@@ -80,17 +86,61 @@ fn areas(node: &Node) -> Vec<Node> {
     }
 }
 
-fn whole(story: &mut Story, name: &str) -> Result<(), Stuck> {
+pub(super) fn whole(story: &mut Story, name: &str) -> Result<(), Stuck> {
     story.deeper()?;
     story.simplify()?;
+    let first = begun(&story.now);
     for _ in 0..30 {
         let all = areas(&story.now);
         if all.is_empty() {
             return story.simplify();
         }
         step(story, &all, name)?;
+        if let Some(to) = first.as_ref().and_then(|first| returned(first, &begun(&story.now)?)) {
+            story.add(
+                to,
+                Vec::new(),
+                tr!("solve.area.the_same_integral_is_back"),
+                tr!("solve.area.put_both_on_one_side"),
+            );
+        }
     }
     Err(unknown())
+}
+
+/// A sum with one integral in it: how often it is there, what is inside, and the other terms.
+fn begun(node: &Node) -> Option<(Q, String, Vec<Node>)> {
+    let (mut own, mut rest) = (None, Vec::new());
+    for term in node.terms() {
+        if areas(&term).is_empty() {
+            rest.push(term);
+            continue;
+        }
+        let term = Term::of(&term)?;
+        let [(area, 1)] = &term.bases[..] else { return None };
+        let Area(inside, ..) = &area.kind else { return None };
+        let inside = Term::of(inside)?;
+        if own.replace((term.count.times(inside.count)?, inside.unit())).is_some() {
+            return None;
+        }
+    }
+    let (count, unit) = own?;
+    Some((count, unit, rest))
+}
+
+/// What a sum is if the integral it began with is in it again, but not as often.
+fn returned(first: &(Q, String, Vec<Node>), now: &(Q, String, Vec<Node>)) -> Option<Node> {
+    if first.1 != now.1 || first.0 == now.0 {
+        return None;
+    }
+    let less = first.0.plus(now.0.minus())?;
+    let with = |rest: &[Node], count: Q| {
+        let by = Term { count, ..ONE };
+        times(&Node::sum(rest.to_vec()), &by)
+    };
+    let all = [with(&now.2, first.0.over(less)?)?, with(&first.2, now.0.minus().over(less)?)?];
+    let terms = all.iter().flat_map(Node::terms).filter(|term| !term.is_zero());
+    Some(Node::sum(terms.collect()))
 }
 
 /// What is left of an integral in a story of its own.
@@ -102,7 +152,7 @@ fn within(inside: Node, name: &str, deep: u8, style: Style) -> Option<Node> {
 }
 
 /// Every term of a sum multiplied by something.
-fn times(node: &Node, by: &Term) -> Option<Node> {
+pub(super) fn times(node: &Node, by: &Term) -> Option<Node> {
     let all = node.terms();
     let all = all.iter().map(|term| Some(Term::of(term)?.times(by)?.node()));
     Some(Node::sum(all.collect::<Option<_>>()?))
@@ -128,7 +178,7 @@ fn raised(base: &Node, q: Q) -> Option<Term> {
 }
 
 /// The base of a power or a root, and its exponent.
-fn power(base: &Node, times: i64) -> Option<(&Node, Q)> {
+pub(super) fn power(base: &Node, times: i64) -> Option<(&Node, Q)> {
     let times = Q::whole(times.into());
     match &base.kind {
         Root(inside, index) => Some((&**inside, times.over(Q::whole((*index).into()))?)),
@@ -190,6 +240,21 @@ fn known(moving: &[(Node, i64)], name: &str) -> Option<Node> {
                 ("sinh", 1) => call("cosh", u),
                 ("cosh", 1) => call("sinh", u),
                 ("tanh", 1) => call("ln", &call("cosh", u)),
+                ("tan", 2) => Node::sum(vec![call("tan", u), anew(u).minus()]),
+                ("cos", -1) | ("sec", 1) => {
+                    let top = Node::sum(vec![Node::whole(1), call("sin", u)]);
+                    call("ln", &call("abs", &Node::over(top, call("cos", u))))
+                }
+                ("sin", -1) | ("csc", 1) => call("ln", &call("abs", &call("tan", &half(u)))),
+                ("sec", 2) => call("tan", u),
+                ("csc", 2) => call("cot", u).minus(),
+                ("sinh", 2) | ("cosh", 2) => {
+                    let wave = half(&Node::product(vec![call("sinh", u), call("cosh", u)]));
+                    let own = half(u);
+                    Node::sum(vec![wave, if *function == "sinh" { own.minus() } else { own }])
+                }
+                ("cosh", -2) => call("tanh", u),
+                ("sinh", -2) => Node::over(call("cosh", u), call("sinh", u)).minus(),
                 ("cos", -2) => call("tan", u),
                 ("sin", -2) => call("cot", u).minus(),
                 ("sin", 2) | ("cos", 2) => {
@@ -212,10 +277,14 @@ fn known(moving: &[(Node, i64)], name: &str) -> Option<Node> {
             }
             // `1/(x²+c)`, and one over the root of `c-x²`.
             let all = powers(inside, name)?;
-            let [c, Q::ZERO, a] = all[..] else { return None };
-            if c.top <= 0 {
-                return None;
+            let plain = match all[..] {
+                [c, Q::ZERO, a] if c.top > 0 => (a == Q::ONE) == (q == Q::ONE.minus()),
+                _ => false,
+            };
+            if !plain {
+                return round(inside, q, name);
             }
+            let [c, _, a] = all[..] else { return None };
             let root = match c.root(2) {
                 Some(root) => Node::number(root, false),
                 None => Node::new(Root(Box::new(Node::number(c, false)), 2)),
@@ -233,6 +302,38 @@ fn known(moving: &[(Node, i64)], name: &str) -> Option<Node> {
     }
 }
 
+/// One over `u²+c`, or over the root of `u²+c` or `c-u²`, with `u` having the letter once.
+fn round(inside: &Node, q: Q, name: &str) -> Option<Node> {
+    let terms = inside.terms();
+    let (own, rest): (Vec<_>, Vec<_>) = terms.iter().partition(|term| term.has(name));
+    let ([own], [rest]) = (&own[..], &rest[..]) else { return None };
+    let c = rest.plain()?;
+    let (square, minus) = match &own.kind {
+        Neg(a) => (&**a, true),
+        _ => (*own, false),
+    };
+    let Pow(u, up) = &square.kind else { return None };
+    let (rate, _) = line(u, name).filter(|_| up.plain() == Some(Q::whole(2)))?;
+    let call = |name: &'static str, inside: Node| Node::new(Call(name, Box::new(inside)));
+    let root = match c.root(2) {
+        Some(root) => Node::number(root, false),
+        None => Node::new(Root(Box::new(Node::number(c, false)), 2)),
+    };
+    let part = Node::over(anew(u), anew(&root));
+    let half = Q { top: -1, low: 2 };
+    let to = if q == Q::ONE.minus() && !minus && c.top > 0 {
+        times(&call("arctan", part), &Term::of(&root)?.power(-1)?)?
+    } else if q == half && minus && c.top > 0 {
+        call("arcsin", part)
+    } else if q == half && !minus {
+        let under = Node::new(Root(Box::new(anew(inside)), 2));
+        call("ln", call("abs", Node::sum(vec![anew(u), under])))
+    } else {
+        return None;
+    };
+    times(&to, &rate.power(-1)?)
+}
+
 /// An integral with one letter for something longer whose slope is there as a factor. Gives the
 /// result, what the letter stood for, and that slope.
 fn substituted(body: &Term, name: &str, story: &Story) -> Option<(Node, Node, Node)> {
@@ -245,10 +346,23 @@ fn substituted(body: &Term, name: &str, story: &Story) -> Option<(Node, Node, No
             _ => units.push(base.clone()),
         }
     }
+    // A sine may also stand inside a sum.
+    let mut deeper: Vec<&Node> = body.bases.iter().map(|(base, _)| base).collect();
+    while let Some(node) = deeper.pop() {
+        if let Pow(inside, _) = &node.kind
+            && line(inside, name).is_some()
+        {
+            units.push((**inside).clone());
+        }
+        if matches!(node.kind, Call(..)) && !units.iter().any(|unit| unit.key() == node.key()) {
+            units.push(node.clone());
+        }
+        deeper.extend(node.parts());
+    }
     units.retain(|unit| unit.has(name) && !super::alone(unit, name));
     let letter = fresh(&body.node());
     for unit in units {
-        let slope = Node::new(Slope(Box::new(anew(&unit)), name.into()));
+        let slope = Node::new(Slope(Box::new(anew(&unit)), name.into(), false));
         let mut own = Story::new(&slope, story.style);
         if differentiate(&mut own, name).is_err() || own.now.is_zero() {
             continue;
@@ -271,6 +385,9 @@ fn substituted(body: &Term, name: &str, story: &Story) -> Option<(Node, Node, No
 
 /// A power of the letter next to something that stays as simple when it is integrated.
 fn parts(moving: &[(Node, i64)], name: &str) -> Option<Node> {
+    if let Some(done) = turning(moving, name).or_else(|| undone(moving, name)) {
+        return Some(done);
+    }
     let [a, b] = moving else { return None };
     let is_power = |one: &(Node, i64)| super::alone(&one.0, name) && one.1 > 0;
     let (own, other) = if is_power(a) { (a, b) } else { (b, a) };
@@ -303,6 +420,72 @@ fn parts(moving: &[(Node, i64)], name: &str) -> Option<Node> {
         _ => return None,
     };
     Some(Node::sum(vec![first.node(), of(anew(&second.node()), name).minus()]))
+}
+
+/// A power of e times a sine or a cosine. Twice of this leads back to where it began.
+fn turning(moving: &[(Node, i64)], name: &str) -> Option<Node> {
+    let [(a, 1), (b, 1)] = moving else { return None };
+    let (up, wave) = if matches!(a.kind, Pow(..)) { (a, b) } else { (b, a) };
+    let (Pow(base, _), Call(own @ ("sin" | "cos"), angle)) = (&up.kind, &wave.kind) else {
+        return None;
+    };
+    let (rate, _) = line(angle, name).filter(|_| !base.has(name))?;
+    let area = Term::of(&known(&[(up.clone(), 1)], name)?)?;
+    let first = Term::of(wave)?.times(&area)?;
+    let other = if *own == "sin" { "cos" } else { "sin" };
+    let slope = Term::of(&Node::new(Call(other, Box::new(anew(angle)))))?.times(&rate)?;
+    let second = of(anew(&slope.times(&area)?.node()), name);
+    Some(Node::sum(vec![first.node(), if *own == "sin" { second.minus() } else { second }]))
+}
+
+/// Powers of a logarithm, and functions that undo others, alone or next to a power of the letter.
+/// They only get simpler when their slope is taken.
+fn undone(moving: &[(Node, i64)], name: &str) -> Option<Node> {
+    let own = moving.iter().find(|(base, _)| super::alone(base, name)).map_or(0, |(_, own)| *own);
+    let mut others = moving.iter().filter(|(base, _)| !super::alone(base, name));
+    let (Some((base, count)), None) = (others.next(), others.next()) else { return None };
+    let Call(function, inside) = &base.kind else { return None };
+    let fits = match *function {
+        // Next to the letter one logarithm is done elsewhere.
+        "ln" => *count > 1 || *count == 1 && own < 0,
+        "arcsin" | "arccos" | "arctan" | "arccot" => *count == 1,
+        _ => false,
+    };
+    if !fits || own == -1 || line(inside, name).is_none() {
+        return None;
+    }
+    let up = Term { count: Q::new(1, i128::from(own) + 1)?, bases: vec![(Node::var(name), own + 1)], ..ONE };
+    let up = up.times(&ONE)?;
+    let whole = Term { bases: vec![(base.clone(), *count)], ..ONE };
+    let slope = Node::new(Slope(Box::new(anew(&whole.node())), name.into(), false));
+    let mut slopes = Story::new(&slope, Style::American);
+    differentiate(&mut slopes, name).ok()?;
+    let second = up.times(&Term::of(&slopes.now)?)?;
+    Some(Node::sum(vec![up.times(&whole)?.node(), of(anew(&second.node()), name).minus()]))
+}
+
+/// A square below a bar or a root, where the letter is there twice.
+fn completed(body: &Term, name: &str) -> Option<Node> {
+    let [(base, times)] = &body.bases[..] else { return None };
+    let (inside, rooted) = match &base.kind {
+        Root(inside, 2) => (&**inside, true),
+        _ => (base, false),
+    };
+    if !(rooted && times.abs() == 1 || !rooted && *times == -1) {
+        return None;
+    }
+    // A root of its own needs no square of a sum of one term.
+    if *times == 1 && powers(inside, name)?.get(1) == Some(&Q::ZERO) {
+        return None;
+    }
+    let (front, to) = squared(inside, name).filter(|(_, to)| to.key() != inside.key())?;
+    let root = |node: Node| if rooted { Node::new(Root(Box::new(node), 2)) } else { node };
+    let front = match front {
+        Q::ONE => ONE,
+        front => Term::of(&root(Node::number(front, false)))?.power(*times)?,
+    };
+    let to = root(to);
+    Some(front.times(&Term { bases: vec![(to, *times)], ..ONE })?.node())
 }
 
 /// One sum of powers divided by another: how often it goes, and what is left.
@@ -381,6 +564,19 @@ fn split(body: &Term, name: &str) -> Option<Node> {
         Some(Node::sum(terms))
     };
     if let Some(done) = fraction() {
+        return Some(done);
+    }
+    if let (Some(top), Some(low)) = (product(true), product(false))
+        && low.len() > 1
+        && top.len() < low.len()
+        && let Some(done) = apart(&top, &low, name)
+    {
+        return Some(done);
+    }
+    let mut below = body.bases.iter().filter(|(_, times)| *times < 0);
+    if let (Some(low), None, Some(top)) = (below.next(), below.next(), product(true))
+        && let Some(done) = sloped(&top, low, name)
+    {
         return Some(done);
     }
     // Everything else goes to each term of a sum.
@@ -475,6 +671,16 @@ fn step(story: &mut Story, all: &[Node], name: &str) -> Result<(), Stuck> {
             tr!("solve.area.split_it_up").into(),
             tr!("solve.area.the_same_value_in_parts").into(),
         )
+    } else if let Some((to, what, why)) = rewritten(&moving, name, story) {
+        (of(to, name), what, why)
+    } else if let Some(to) = completed(&body, name) {
+        (
+            of(to, name),
+            tr!("solve.area.complete_the_square").into(),
+            tr!("solve.area.the_letter_is_there_once").into(),
+        )
+    } else if changed(story, &all[0], &moving, &front, name)? {
+        return Ok(());
     } else {
         return Err(unknown());
     };

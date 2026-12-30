@@ -1,6 +1,7 @@
 //! Two equations in two letters.
 
 use super::equation::{Unknown, free};
+use super::more_equations::undecided;
 use super::node::Kind::*;
 use super::node::{Joint, Node, Q};
 use super::simplify::{Stuck, anew, simple};
@@ -106,9 +107,8 @@ pub fn system(story: &mut Story) -> Result<End, Stuck> {
             ));
         }
         End::Always(_) => {
-            return Ok(End::Always(
-                tr!("solve.equation.both_equations_say_the_same_thing_so").into(),
-            ));
+            let why = tr!("solve.equation.both_equations_say_the_same_thing_so");
+            return undecided(story, &[i], &[other], why);
         }
     }
     replace(story, 1 - i, i, &other)?;
@@ -138,6 +138,16 @@ pub fn system(story: &mut Story) -> Result<End, Stuck> {
     Ok(End::Done(None))
 }
 
+/// Puts `value` in the place of a letter, and tells what came from where.
+pub(super) fn put(node: &Node, name: &str, value: &Node, groups: &mut Vec<Group>) -> Node {
+    if super::alone(node, name) {
+        let new = anew(value);
+        groups.push(group([node.id], [new.id]));
+        return new;
+    }
+    node.with(&mut |part| put(part, name, value, groups))
+}
+
 /// Puts what a letter is, by the equation `from`, into the equation `to`.
 pub(super) fn replace(story: &mut Story, from: usize, to: usize, name: &str) -> Result<(), Stuck> {
     let List(_, lines) = &story.now.kind else {
@@ -146,14 +156,6 @@ pub(super) fn replace(story: &mut Story, from: usize, to: usize, name: &str) -> 
     let (_, _, value) = lines[from].sides().ok_or(crate::interface::i18n::label(UNKNOWN))?;
     let value = value.clone();
     let mut groups: Vec<Group> = Vec::new();
-    fn put(node: &Node, name: &str, value: &Node, groups: &mut Vec<Group>) -> Node {
-        if super::alone(node, name) {
-            let new = anew(value);
-            groups.push(group([node.id], [new.id]));
-            return new;
-        }
-        node.with(&mut |part| put(part, name, value, groups))
-    }
     let next = put(&lines[to], name, &value, &mut groups);
     let words = tr!(
         "solve.equation.replace_name_with_term",

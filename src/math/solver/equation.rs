@@ -6,7 +6,7 @@ use super::higher::higher;
 use super::quadratic::quadratic;
 use super::simplify::{Stuck, anew, simple, simplify};
 use super::term::{Term, powers};
-use super::{End, Story, Style, UNKNOWN, clear, group, mixed, near};
+use super::{End, Story, Style, UNKNOWN, cases, clear, group, mixed, near, ranges};
 use super::inequality::inequality;
 
 const NEVER: &str = "No solution. The letters cancelled out and left something false, so no number \
@@ -20,6 +20,9 @@ pub(super) const LARGE: &str = "The numbers in this get too large for me.";
 
 /// Solves by the rules, and by trying numbers if they lead nowhere.
 pub fn solve(story: &mut Story, name: &str) -> Result<End, Stuck> {
+    if matches!(story.now.kind, List(..)) {
+        return ranges::conditions(story, name);
+    }
     if mixed::is_large(&story.now) || mixed::is_imaginary(&story.now) {
         return mixed::equation(story, name);
     }
@@ -212,6 +215,24 @@ pub(super) fn free(story: &mut Story, unknown: &Unknown) -> Result<End, Stuck> {
                 name = name
             ),
         );
+    }
+    let (sign, left, right) = story.now.sides().ok_or(crate::interface::i18n::label(UNKNOWN))?;
+    let [near, far] = if home == 0 { [left, right] } else { [right, left] };
+    let count = pulled(near, unknown).or_else(|| unknown.split(near).map(|(_, rest)| rest));
+    if sign != Sign::Equal
+        && unknown.times == 1
+        && let Some(count) = count.filter(|count| !count.bases.is_empty())
+        && !count.node().letters().is_empty()
+    {
+        let mut sign = if home == 0 { sign } else { sign.turned() };
+        let (mut count, mut far) = (count, far.clone());
+        // `-ax < 1` has the same cases as `ax > -1`, which are easier to read.
+        if count.count.top < 0 {
+            count = count.with(count.count.minus());
+            far = simple(&Node::sum(far.terms().into_iter().map(Node::minus).collect()), story.style)?;
+            sign = sign.turned();
+        }
+        return cases::cases(story, name, sign, count.node(), far);
     }
     let note = alone(story, unknown, home)?;
     if home == 1 {

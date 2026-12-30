@@ -1,6 +1,7 @@
 //! Making something shorter without changing its value, one small step at a time and from the
 //! inside out, the way it is done on paper.
 
+use super::counting::{cancel, count};
 use super::exponents::{exponent, logged};
 use super::node::{Id, Kind::*, Node, Q, lcm};
 use super::term::{Term, powers, sum};
@@ -29,7 +30,7 @@ pub struct Move {
 }
 
 impl Move {
-    fn new(to: Node, groups: Vec<Group>, what: impl Into<String>, why: impl Into<String>) -> Self {
+    pub(super) fn new(to: Node, groups: Vec<Group>, what: impl Into<String>, why: impl Into<String>) -> Self {
         Self {
             to,
             groups,
@@ -47,7 +48,7 @@ impl Move {
         }
     }
 
-    fn whole(from: &Node, to: Node, what: impl Into<String>, why: impl Into<String>) -> Self {
+    pub(super) fn whole(from: &Node, to: Node, what: impl Into<String>, why: impl Into<String>) -> Self {
         let groups = vec![group([from.id], [to.id])];
         Self::new(to, groups, what, why)
     }
@@ -90,6 +91,10 @@ pub fn simple(node: &Node, style: Style) -> Result<Node, Stuck> {
 
 /// The first part something can be done with, and what.
 fn next(node: &Node, style: Style) -> Result<Option<(Id, Vec<Move>)>, Stuck> {
+    // Written out, there would be nothing left to see of what they share.
+    if let Some(moves) = cancel(node, style)? {
+        return Ok(Some((node.id, moves)));
+    }
     for part in node.parts() {
         if let Some(found) = next(part, style)? {
             return Ok(Some(found));
@@ -102,6 +107,7 @@ fn next(node: &Node, style: Style) -> Result<Option<(Id, Vec<Move>)>, Stuck> {
         Ratio(top, low) => ratio(node, top, low)?,
         Div(top, low) => divide(node, top, low)?,
         Add(terms) => add(node, terms)?,
+        Call("fact", _) | Choose(..) => count(node, style)?,
         Call(..) | Log(..) => function(node, style),
         Neg(a) if a.is_zero() => Some(vec![Move::whole(
             node,

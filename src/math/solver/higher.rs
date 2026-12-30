@@ -34,7 +34,7 @@ fn whole(all: &[Q]) -> Option<(Q, Vec<Q>)> {
 }
 
 /// A sum of powers without the factor that is zero at `root`, if it has that factor.
-fn without(all: &[Q], root: Q) -> Option<Vec<Q>> {
+pub(super) fn without(all: &[Q], root: Q) -> Option<Vec<Q>> {
     let mut rest = vec![Q::ZERO; all.len() - 1];
     let mut value = Q::ZERO;
     for (i, q) in all.iter().enumerate().rev() {

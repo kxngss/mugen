@@ -1,10 +1,13 @@
 //! From LaTeX to what it means. Whatever could be meant in two ways is not guessed at.
 
-use super::Style;
-use super::node::{Joint, Kind::*, Node, Q, Sign};
+use super::{Style, matrix};
+use super::node::{Fence, Joint, Kind::*, Node, Q, Side, Sign};
 use super::write::Line;
 use crate::object::math::{bare, letters::words, tags};
 use std::ops::Range;
+
+mod functions;
+pub use functions::Sought;
 
 /// What a formula says, and what to do with it first.
 pub struct Given {
@@ -13,6 +16,8 @@ pub struct Given {
     pub line: Line,
     /// It is a derivative by this letter, still to be taken.
     pub slope: Option<String>,
+    /// The function that is looked for, if there are derivatives of it.
+    pub sought: Option<Sought>,
     /// Whether there are brackets in it that change nothing.
     pub loose: bool,
 }
@@ -20,7 +25,7 @@ pub struct Given {
 /// Bytes of LaTeX at most. A solution of something longer would be nobody's help.
 const LONGEST: usize = 1_500;
 const UNFINISHED: &str = "This looks unfinished.";
-const DERIVATIVE: &str = r"A derivative only works at the very start, like $\frac{d}{dx}(x^2+3x)$.";
+const DERIVATIVE: &str = r"I can't read this derivative. Write it like $\frac{d}{dx}(x^2+3x)$.";
 
 type Read<T> = Result<T, String>;
 
@@ -38,12 +43,13 @@ struct Reader<'a> {
     at: usize,
     line: Line,
     loose: bool,
-    /// Whether it is only read to be drawn. Then more may be named, and `1 < x < 3` is fine too.
+    /// Whether it is only read to be drawn. Then more may be named.
     draws: bool,
     /// How many `|` are open.
     bars: usize,
     /// Where the `dx` of the integral around stands, which is no part of what is inside.
     stop: Option<usize>,
+    sought: Option<Sought>,
 }
 
 /// What functions are called in LaTeX, some of them in other languages, and by their own name.
@@ -128,13 +134,41 @@ fn tokens(source: &str, style: Style) -> Read<Vec<(Token, Range<usize>)>> {
     };
     let mut all = Vec::new();
     let mut i = 0;
+    // How many matrices this is inside of, where the marks between cells and rows count.
+    let mut deep = 0usize;
     while i < words.len() {
         let at = words[i].clone();
+        let row = deep > 0 && word(i) == r"\\";
+        if row || deep > 0 && word(i) == "&" {
+            all.push((Token::Word, at));
+            i += 1;
+            // How much room there is after the row, as in `\\[6pt]`.
+            if row && word(i) == "[" && digit(i + 1) {
+                let close = (i..words.len().min(i + 9)).find(|&i| word(i) == "]");
+                let unit = close.map(|close| source[words[i].end..words[close].start].trim());
+                if unit.is_some_and(|unit| ["pt", "em", "ex", "mm", "cm"].iter().any(|own| unit.ends_with(own))) {
+                    i = close.map_or(i, |close| close + 1);
+                }
+            }
+            continue;
+        }
         if word(i) == r"\begin" || word(i) == r"\end" {
             let close = (i..words.len()).find(|&i| word(i) == "}");
             let close = close.ok_or(crate::interface::i18n::label(UNFINISHED))?;
             let name = &source[words[i + 1].end.min(source.len())..words[close].start];
             let name = name.trim();
+            if ["pmatrix", "bmatrix", "vmatrix", "matrix", "smallmatrix", "array"].contains(&name) {
+                let opens = word(i) == r"\begin";
+                deep = if opens { deep + 1 } else { deep.saturating_sub(1) };
+                i = close + 1;
+                // How the columns stand, and where a bar goes.
+                if opens && name == "array" && word(i) == "{" {
+                    let end = (i..words.len()).find(|&i| word(i) == "}");
+                    i = end.ok_or(crate::interface::i18n::label(UNFINISHED))? + 1;
+                }
+                all.push((Token::Word, at.start..words[i - 1].end));
+                continue;
+            }
             if !["cases", "aligned", "align", "align*", "gathered"].contains(&name) {
                 return Err(tr!("solve.read.i_don_t_know_what_to_do", name = name));
             }
@@ -226,6 +260,14 @@ fn tokens(source: &str, style: Style) -> Read<Vec<(Token, Range<usize>)>> {
     Ok(all)
 }
 
+impl Given {
+    /// The same for a formula that nobody has written.
+    pub fn of(node: Node) -> Self {
+        let line = Line::of(&node, Style::American);
+        Self { node, line, slope: None, sought: None, loose: false }
+    }
+}
+
 pub fn read(source: &str, style: Style) -> Read<Given> {
     begin(source, style, false)
 }
@@ -251,12 +293,21 @@ fn begin(source: &str, style: Style, draws: bool) -> Read<Given> {
         draws,
         bars: 0,
         stop: None,
+        sought: None,
     };
     if reader.tokens.is_empty() {
         return Err(tr!("solve.read.there_is_nothing_in_it_yet").into());
     }
+    reader.sought = reader.asked()?;
     let equation = reader.tokens.iter().any(|(_, at)| relation(&source[at.clone()]).is_some());
-    let slope = if equation && !draws { None } else { reader.slope() };
+    // With more than one, each only goes as far as its own term.
+    let slopes = (0..reader.tokens.len()).filter(|&i| {
+        matches!(reader.word(i), r"\frac" | r"\dfrac" | r"\tfrac")
+            && reader.word(i + 1) == "{"
+            && matches!(reader.word(i + 2), "d" | r"\partial")
+    });
+    let several = slopes.count() > 1;
+    let slope = if (equation || several) && !draws { None } else { reader.slope() };
     let mut node = reader.list()?;
     if slope.is_some() && !matches!(node.kind, List(..) | Rel(..)) {
         // The brackets after it only say how far it goes.
@@ -264,17 +315,21 @@ fn begin(source: &str, style: Style, draws: bool) -> Read<Given> {
     } else if slope.is_some() {
         return Err(crate::interface::i18n::label(DERIVATIVE).into());
     }
+    if node.any(&|part| matches!(part.kind, Grid(Fence::Bare, ..))) {
+        return Err(tr!("solve.matrix.put_brackets_around_it").into());
+    }
     if node.count() > 500 {
         return Err(tr!("solve.read.this_is_too_long_for_me").into());
     }
-    if let Some(name) = &slope {
-        node = Node::new(Slope(Box::new(node), name.clone()));
+    if let Some((name, partial)) = &slope {
+        node = Node::new(Slope(Box::new(node), name.clone(), *partial));
         reader.line.spans.push((0..source.len(), node.id));
     }
     Ok(Given {
         node,
         line: reader.line,
-        slope,
+        slope: slope.map(|(name, _)| name),
+        sought: reader.sought,
         loose: reader.loose,
     })
 }
@@ -326,13 +381,15 @@ impl Reader<'_> {
         }
     }
 
-    /// Takes `\frac{d}{dx}` at the very start.
-    fn slope(&mut self) -> Option<String> {
+    /// Takes `\frac{d}{dx}` at the very start, or the same as a partial derivative.
+    fn slope(&mut self) -> Option<(String, bool)> {
         if !matches!(self.word(0), r"\frac" | r"\dfrac" | r"\tfrac") {
             return None;
         }
         let letters = |i: usize| self.word(i);
-        let signs = ["{", "d", "}", "{", "d"];
+        let partial = !self.draws && letters(2) == r"\partial";
+        let d = if partial { r"\partial" } else { "d" };
+        let signs = ["{", d, "}", "{", d];
         let there = signs
             .iter()
             .enumerate()
@@ -342,7 +399,40 @@ impl Reader<'_> {
             return None;
         }
         self.at += 8;
-        Some(name)
+        Some((name, partial))
+    }
+
+    /// The letters and the order in `\frac{\partial^2}{\partial x\partial y}`, the first one that
+    /// is worked out being the last, and how many words the sign takes.
+    fn partial(&self) -> Option<(Vec<String>, usize)> {
+        let named = matches!(self.word(0), r"\frac" | r"\dfrac" | r"\tfrac");
+        if self.draws || !named || self.word(1) != "{" || self.word(2) != r"\partial" {
+            return None;
+        }
+        let mut i = 3;
+        let power = |i: &mut usize| -> Option<usize> {
+            if self.word(*i) != "^" {
+                return Some(1);
+            }
+            let braced = usize::from(self.word(*i + 1) == "{");
+            let Some((Token::Number(q), _)) = self.tokens.get(self.at + *i + 1 + braced) else {
+                return None;
+            };
+            *i += 2 + 2 * braced;
+            usize::try_from(q.top).ok().filter(|times| q.is_whole() && (1..=6).contains(times))
+        };
+        let order = power(&mut i)?;
+        if self.word(i) != "}" || self.word(i + 1) != "{" {
+            return None;
+        }
+        i += 2;
+        let mut names = Vec::new();
+        while self.word(i) == r"\partial" {
+            let name = tags::letter(self.word(i + 1))?.to_owned();
+            i += 2;
+            names.extend(vec![name; power(&mut i)?]);
+        }
+        (self.word(i) == "}" && names.len() == order).then_some((names, i + 1))
     }
 
     /// The letter after the sign of a derivative, its order, and how many words the sign takes.
@@ -501,6 +591,56 @@ impl Reader<'_> {
         Ok(self.made(start, Node::new(Sum(Box::new(inside), name, Box::new([low, high])))))
     }
 
+    /// Where a limit goes: a number that may have a side at its end, as in `0^+`, or for ever on.
+    fn target(&mut self) -> Read<(Node, Side)> {
+        // What goes to `+\infty` only says so more clearly.
+        if self.word(0) == "+" && self.word(1) == r"\infty" {
+            self.at += 1;
+        }
+        let minus = usize::from(self.word(0) == "-");
+        if self.word(minus) == r"\infty" {
+            self.at += minus + 1;
+            let node = Node::new(Fixed(r"\infty", f64::INFINITY));
+            return Ok((if minus == 1 { node.minus() } else { node }, Side::Both));
+        }
+        let way = |word: &str| match word {
+            "+" => Some(Side::Above),
+            "-" | "−" => Some(Side::Below),
+            _ => None,
+        };
+        // Everything up to the sign that stands at the end.
+        let (mut depth, mut end) = (0, 0);
+        while !(depth == 0 && self.word(end) == "}") && self.at + end < self.tokens.len() {
+            match self.word(end) {
+                "{" => depth += 1,
+                "}" => depth -= 1,
+                _ => {}
+            }
+            end += 1;
+        }
+        let back = |i: usize| end.checked_sub(i).map_or("", |at| self.word(at));
+        let found = if back(1) == "}" && back(3) == "{" && back(4) == "^" {
+            way(back(2)).map(|side| (side, 4))
+        } else if back(2) == "^" {
+            way(back(1)).map(|side| (side, 2))
+        } else {
+            way(back(1)).map(|side| (side, 1))
+        };
+        let Some((side, words)) = found else {
+            return Ok((self.sum()?, Side::Both));
+        };
+        let stop = self.at + end - words;
+        let around = self.stop.replace(stop);
+        let node = self.sum();
+        self.stop = around;
+        let node = node?;
+        if self.at != stop {
+            return self.stray();
+        }
+        self.at += words;
+        Ok((node, side))
+    }
+
     /// A limit such as `\lim_{h\to 0} h^2`.
     fn limit(&mut self) -> Read<Node> {
         let start = self.here();
@@ -514,12 +654,12 @@ impl Reader<'_> {
             return self.stray();
         };
         self.at += 4;
-        let to = self.sum()?;
+        let (to, side) = self.target()?;
         if !self.take("}") {
             return self.stray();
         }
         let inside = self.reached()?;
-        Ok(self.made(start, Node::new(Limit(Box::new(inside), name, Box::new(to)))))
+        Ok(self.made(start, Node::new(Limit(Box::new(inside), name, Box::new(to), side))))
     }
 
     fn list(&mut self) -> Read<Node> {
@@ -562,9 +702,10 @@ impl Reader<'_> {
         };
         self.at += 1;
         let right = self.sum()?;
-        if self.draws
-            && let Some(next) = relation(self.word(0))
+        let more = |sign: Sign| matches!(sign, Sign::More | Sign::Least);
+        if let Some(next) = relation(self.word(0))
             && ![sign, next].contains(&Sign::Equal)
+            && (self.draws || more(sign) == more(next))
         {
             // `1 < x < 3` is two of them at a time.
             self.at += 1;
@@ -574,7 +715,8 @@ impl Reader<'_> {
             if relation(self.word(0)).is_some() {
                 return self.stray();
             }
-            return Ok(Node::new(List(Joint::Items, vec![first, second])));
+            let joint = if self.draws { Joint::Items } else { Joint::Between };
+            return Ok(self.made(start, Node::new(List(joint, vec![first, second]))));
         }
         if relation(self.word(0)).is_some() {
             return Err(tr!("solve.read.i_can_only_work_with_one_equals").into());
@@ -707,14 +849,72 @@ impl Reader<'_> {
     }
 
     /// What stands between two bars.
+    /// The cells of a matrix, row by row.
+    fn grid(&mut self) -> Read<Node> {
+        let start = self.here();
+        let head = self.word(0).to_owned();
+        self.at += 1;
+        // Bars around it have nothing to do with those in a cell.
+        let bars = std::mem::take(&mut self.bars);
+        let mut cells = vec![Vec::new()];
+        loop {
+            let cell = self.sum()?;
+            if matrix::has(&cell) {
+                return self.stray();
+            }
+            cells.last_mut().expect("one at least").push(cell);
+            if self.take("&") {
+                continue;
+            }
+            let next = self.take(r"\\");
+            if self.word(0).starts_with(r"\end{") {
+                self.at += 1;
+                break;
+            }
+            if !next {
+                return self.stray();
+            }
+            cells.push(Vec::new());
+        }
+        self.bars = bars;
+        let (rows, columns) = (cells.len(), cells[0].len());
+        if cells.iter().any(|row| row.len() != columns) {
+            return Err(tr!("solve.matrix.rows_of_different_length").into());
+        }
+        let columns_of = head.strip_prefix(r"\begin{array}").unwrap_or_default();
+        let marks: Vec<char> = columns_of.chars().filter(|c| c.is_ascii_alphabetic() || *c == '|').collect();
+        let bar = marks.iter().position(|c| *c == '|');
+        let fence = match head.as_str() {
+            r"\begin{pmatrix}" => Fence::Round,
+            r"\begin{bmatrix}" => Fence::Square,
+            r"\begin{vmatrix}" => Fence::Bars,
+            _ => Fence::Bare,
+        };
+        let odd = marks.iter().filter(|c| **c == '|').count() > 1
+            || bar.is_some_and(|bar| bar == 0 || bar >= columns)
+            || fence == Fence::Bars && rows != columns;
+        if odd || rows * columns == 1 || rows > 6 || columns > 8 {
+            return Err(tr!("solve.matrix.i_cannot_work_with_this_size").into());
+        }
+        Ok(self.made(start, Node::new(Grid(fence, bar, cells))))
+    }
+
     fn absolute(&mut self) -> Read<Node> {
         let start = self.here();
         self.at += 1;
         self.bars += 1;
         let inside = self.sum()?;
         self.bars -= 1;
+        let inside = match inside.kind {
+            Grid(Fence::Bare, bar, cells) => Node { id: inside.id, kind: Grid(Fence::Bars, bar, cells) },
+            _ => inside,
+        };
         if !["|", r"\rvert", r"\vert"].iter().any(|bar| self.take(bar)) {
             return self.stray();
+        }
+        if matches!(inside.kind, Grid(Fence::Bars, ..)) {
+            self.line.spans.push((start..self.before(), inside.id));
+            return Ok(inside);
         }
         Ok(self.made(start, Node::new(Call("abs", Box::new(inside)))))
     }
@@ -761,6 +961,7 @@ impl Reader<'_> {
         loop {
             match self.word(0) {
                 r"\cdot" | r"\times" | "*" | "·" | "×" => {
+                    let cross = matches!(self.word(0), r"\times" | "×");
                     self.at += 1;
                     let next = if matches!(self.word(0), "-" | "−") {
                         return Err(
@@ -769,7 +970,11 @@ impl Reader<'_> {
                     } else {
                         self.factor()?
                     };
-                    factors.push(next);
+                    let vectors = factors.last().and_then(|last| matrix::pair(last, &next, cross));
+                    if vectors.is_some() {
+                        factors.pop();
+                    }
+                    factors.push(vectors.unwrap_or(next));
                 }
                 ":" | r"\div" | "/" | "÷" => {
                     let bar = self.word(0) == "/";
@@ -816,6 +1021,9 @@ impl Reader<'_> {
             return true;
         }
         let word = self.word(0);
+        if word.starts_with(r"\begin{") || word == r"\det" {
+            return true;
+        }
         if word == r"\lvert"
             || matches!(word, "|" | r"\vert") && self.bars == 0
             || self.calls().is_some()
@@ -823,26 +1031,38 @@ impl Reader<'_> {
             return true;
         }
         tags::letter(word).is_some()
+            || self.is_sought()
             || matches!(
                 word,
                 "(" | "[" | "{" | r"\frac" | r"\dfrac" | r"\tfrac" | r"\sqrt" | r"\int" | r"\sum"
-                    | r"\lim"
+                    | r"\lim" | r"\binom" | r"\dbinom" | r"\tbinom" | r"\overline" | r"\bar"
             )
     }
 
     fn factor(&mut self) -> Read<Node> {
         let start = self.here();
         let mut node = self.single()?;
+        let bracket = self.source[start..].starts_with(is_open);
+        if (bracket || matches!(node.kind, Num(_) | Var(_))) && self.take("!") {
+            node = self.made(start, Node::new(Call("fact", Box::new(node))));
+        }
         while self.take("^") {
             if matches!(node.kind, Pow(..)) && self.source[start..].starts_with(is_open) {
                 // `(x^2)^3` is fine: the brackets say which comes first.
             } else if matches!(node.kind, Pow(..)) {
                 return self.stray();
             }
+            // Next to a matrix this letter is no number.
+            let braced = self.word(0) == "{" && self.word(2) == "}";
+            if matches!(self.word(usize::from(braced)), "T" | r"\top") && matrix::shape(&node).is_some() {
+                self.at += if braced { 3 } else { 1 };
+                node = self.made(start, Node::new(Call("transpose", Box::new(node))));
+                continue;
+            }
             let times = self.argument()?;
             node = self.made(start, Node::power(node, times));
         }
-        if matches!(self.word(0), "_" | "'") {
+        if matches!(self.word(0), "_" | "'" | "!") {
             return self.stray();
         }
         Ok(node)
@@ -897,21 +1117,43 @@ impl Reader<'_> {
                         inside.kind,
                         Num(_) | Var(_) | Fixed(..) | Div(..) | Root(..)
                     );
+                let inside = match inside.kind {
+                    Grid(Fence::Bare, bar, cells) => {
+                        let fence = if word == "[" { Fence::Square } else { Fence::Round };
+                        Node { id: inside.id, kind: Grid(fence, bar, cells) }
+                    }
+                    _ => inside,
+                };
                 // The brackets go wherever it goes.
                 self.line.spans.push((start..self.before(), inside.id));
                 Ok(inside)
             }
+            _ if word.starts_with(r"\begin{") && !self.draws => self.grid(),
+            r"\det" if !self.draws => {
+                self.at += 1;
+                let inside = self.factor()?;
+                let node = match inside.kind {
+                    Grid(_, None, cells) if cells.len() == cells[0].len() => Grid(Fence::Bars, None, cells),
+                    _ if matrix::shape(&inside).is_some() => Call("det", Box::new(inside)),
+                    _ => return self.stray(),
+                };
+                Ok(self.made(start, Node::new(node)))
+            }
+            _ if self.is_sought() => self.function_sought(),
             r"\int" if !self.draws => self.area(),
             r"\sum" if !self.draws => self.total(),
             r"\lim" if !self.draws => self.limit(),
-            _ if let Some((name, order, words)) = self.order() => {
+            _ if let Some((names, words, partial)) = (self.partial())
+                .map(|(names, words)| (names, words, true))
+                .or_else(|| self.order().map(|(name, order, words)| (vec![name; order], words, false))) =>
+            {
                 self.at += words;
                 let bracket = matches!(self.word(0), "(" | "[");
                 let loose = self.loose;
                 let mut node = if bracket { self.single()? } else { self.product()? };
                 self.loose = loose;
-                for _ in 0..order {
-                    node = Node::new(Slope(Box::new(node), name.clone()));
+                for name in names.into_iter().rev() {
+                    node = Node::new(Slope(Box::new(node), name, partial));
                 }
                 Ok(self.made(start, node))
             }
@@ -928,6 +1170,22 @@ impl Reader<'_> {
                     return Err(crate::interface::i18n::label(DERIVATIVE).into());
                 }
                 Ok(self.made(start, Node::over(top, low)))
+            }
+            r"\binom" | r"\dbinom" | r"\tbinom" => {
+                self.at += 1;
+                let (many, few) = (self.argument()?, self.argument()?);
+                Ok(self.made(start, Node::new(Choose(Box::new(many), Box::new(few)))))
+            }
+            r"\overline" | r"\bar" if !self.draws => {
+                let at = self.at;
+                self.at += 1;
+                let inside = self.argument()?;
+                // Over anything else a bar may mean an average, a distance or an opposite.
+                if !inside.has("i") {
+                    self.at = at;
+                    return self.stray();
+                }
+                Ok(self.made(start, Node::new(Call("conj", Box::new(inside)))))
             }
             r"\sqrt" => {
                 self.at += 1;

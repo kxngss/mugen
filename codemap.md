@@ -436,29 +436,53 @@ No interface here: that is in `tools/math/`, and a formula as an object is `obje
 - `math/recognition/model_files.rs`: Names the files of the recognition model and opens it.
 - `math/solver.rs`: Offers tasks for the input and assembles checked solutions with explanations and links between steps.
 - `math/solver/area.rs`: Integrals with and without limits, by known rules, substitution, parts and simpler fractions.
+- `math/solver/area_waves.rs`: Integrals of powers of sines and cosines, and those in which a letter is written as one of them to get rid of a root.
 - `math/solver/branch.rs`: Equations that come apart into several: absolute values, and substitution of a letter for something longer.
+- `math/solver/cases.rs`: Inequalities in which another letter decides which way the sign goes, one case after the other.
 - `math/solver/check.rs`: Tests results numerically against the original expression, relation, system or derivative.
 - `math/solver/clear.rs`: Clears letters from below fraction bars and roots, hands functions on, and leaves out answers that do not fit the original equation.
+- `math/solver/complex.rs`: Numbers with an imaginary part: written as `a+bi`, or by their size and angle.
+- `math/solver/complex_roots.rs`: All the numbers that solve an equation of powers, the ones with an imaginary part too.
+- `math/solver/counting.rs`: Factorials, and how many ways there are to choose some out of many.
 - `math/solver/curves.rs`: Two equations in two letters of which at least one is no line.
+- `math/solver/differential.rs`: Differential equations: what is asked, those of the first order, and the constants from values that are given.
+- `math/solver/differential_check.rs`: Whether the answer to a differential equation is right: it is put back into the equation.
+- `math/solver/eigen.rs`: Eigenvalues of small matrices, and the vectors that belong to them.
 - `math/solver/equation.rs`: Equations and inequalities in one letter: chooses the way, moves terms across and balances both sides.
 - `math/solver/exponents.rs`: Equations with the letter in an exponent or a logarithm.
 - `math/solver/factor.rs`: Rewrites sums as products by extracting common factors or splitting quadratic expressions into brackets.
+- `math/solver/fractions.rs`: Fractions of sums of powers, in the shape in which they can be integrated: as a sum of simpler ones, with the slope of what is below on top, or with a square below.
 - `math/solver/graph.rs`: What a formula looks like in a coordinate system: which letter goes along which axis and what is drawn.
+- `math/solver/grids.rs`: Whether answers with matrices are right. Everything is worked out once more with plain numbers, and in other ways than the steps take.
 - `math/solver/higher.rs`: Equations of the third degree and up, by taking a root, pulling out factors or substitution.
+- `math/solver/improper.rs`: Integrals that go on for ever, or up to where what is inside has no value, as limits.
 - `math/solver/inequality.rs`: Quadratic and other inequalities that are no line, by testing the parts between their critical points.
+- `math/solver/limit.rs`: Limits, one rule at a time: by putting the number in, cancelling, dividing by the highest power, limits everybody knows and derivatives.
+- `math/solver/matrix.rs`: Matrices and vectors: what can be done with them, and how sums, products and determinants of them are worked out.
 - `math/solver/mixed.rs`: Equations with derivatives, integrals, limits, long sums and imaginary numbers in them, worked out as numbers.
 - `math/solver/more_equations.rs`: Three to five equations with as many letters.
 - `math/solver/near.rs`: Finds rounded answers by trying numbers when no rule solves an equation, and looks for answers that are missing.
 - `math/solver/node.rs`: Represents expressions and relations as trees with exact rational arithmetic and stable IDs so animations can follow unchanged terms.
+- `math/solver/pair.rs`: The values of terms with imaginary numbers, as a real and an imaginary part, and whether answers with them are right.
 - `math/solver/quadratic.rs`: Quadratic equations by splitting, completing the square or the formula.
+- `math/solver/ranges.rs`: Several conditions for one letter that all have to be true: chains such as `-1 < 2x+1 < 5`, and systems with inequalities in them.
 - `math/solver/read.rs`: Parses LaTeX expressions, relations and derivative requests. Allows additional functions when a formula only needs to be drawn.
+- `math/solver/read/functions.rs`: A function that is looked for, as in `y'=2y`: its marks, its derivatives as fractions, and its value at one place.
+- `math/solver/rows.rs`: Steps with the rows of a matrix: down to steps and ones, to its inverse, and to its determinant.
+- `math/solver/second_order.rs`: Linear differential equations of the second order in which every derivative has a plain number.
 - `math/solver/series.rs`: The values of derivatives, limits, integrals and long sums as numbers.
 - `math/solver/simplify.rs`: Rewrites expressions from the inside out, recording individual changes to sums, products, powers and fractions.
 - `math/solver/slope.rs`: Applies differentiation rules one step at a time.
+- `math/solver/sums.rs`: Exact values of long sums: arithmetic, geometric and telescoping ones, and those of powers.
 - `math/solver/symbolic.rs`: Asks SymPy, a math engine written in Python, where the rules here lead to no exact answer. It is downloaded when somebody wants it, and runs in a process of its own that has only so much time.
 - `math/solver/symbolic.py`: What Python runs to ask SymPy: a question in, and the answer as a tree out.
 - `math/solver/term.rs`: Separates coefficients from powers to identify like terms and common factors.
 - `math/solver/tests.rs`: Checks notation, answers, step continuity, solving methods and refusal of ambiguous problems.
+- `math/solver/tests/calculus.rs`: Limits, open integrals, more ways to integrate, exact sums, and partial derivatives.
+- `math/solver/tests/differential.rs`: Differential equations of the first and second order, with and without values that are given.
+- `math/solver/tests/everyday.rs`: Chains, cases, systems with inequalities or free letters, factorials, and derivatives inside something longer.
+- `math/solver/tests/imaginary.rs`: Numbers with an imaginary part, and equations solved with them.
+- `math/solver/tests/matrices.rs`: Matrices and vectors: sums, products, determinants, inverses, rows, eigenvalues, and equations.
 - `math/solver/two_equations.rs`: Two equations in two letters.
 - `math/solver/waves.rs`: Equations with sines, cosines and tangents, and the angles with exact values.
 - `math/solver/write.rs`: Formats expressions in the chosen LaTeX notation and records which expression owns each span of output.

@@ -2,7 +2,7 @@
 //! was written where.
 
 use super::Style;
-use super::node::{Id, Joint, Kind::*, Node, Q, Sign};
+use super::node::{Fence, Id, Joint, Kind::*, Node, Q, Side, Sign};
 use std::ops::Range;
 
 /// A line of a solution.
@@ -76,7 +76,7 @@ struct Pen {
 
 /// Whether it is higher than a line of words, so that brackets have to grow with it.
 fn tall(node: &Node) -> bool {
-    node.any(&|part| matches!(part.kind, Div(..)))
+    node.any(&|part| matches!(part.kind, Div(..) | Choose(..) | Grid(..)))
 }
 
 fn mark(sign: Sign) -> &'static str {
@@ -87,6 +87,7 @@ fn mark(sign: Sign) -> &'static str {
         Sign::More => ">",
         Sign::Least => r"\geq ",
         Sign::Near => r"\approx ",
+        Sign::In => r"\in ",
     }
 }
 
@@ -189,7 +190,7 @@ impl Pen {
                 self.held(b, sum(b) || matches!(b.kind, Mul(_) | Ratio(..)), false);
             }
             Pow(a, b) => {
-                let bare = matches!(a.kind, Num(_) | Var(_) | Fixed(..) | Slope(..));
+                let bare = matches!(a.kind, Num(_) | Var(_) | Fixed(..) | Slope(..) | Grid(..));
                 self.held(a, !bare, false);
                 self.say("^{");
                 self.put(b, true);
@@ -216,6 +217,65 @@ impl Pen {
                 self.put(a, true);
                 self.say(r"\right|");
             }
+            Call("transpose", a) => {
+                self.held(a, !matches!(a.kind, Grid(..)), false);
+                self.say("^{T}");
+            }
+            Call("det", a) => {
+                self.say(r"\det");
+                self.within(a);
+            }
+            Grid(fence, bar, cells) => {
+                let name = match fence {
+                    Fence::Round | Fence::Bare => "pmatrix",
+                    Fence::Square => "bmatrix",
+                    Fence::Bars => "vmatrix",
+                };
+                if let Some(bar) = bar {
+                    let after = "c".repeat(cells[0].len() - bar);
+                    self.say(&format!(r"\left(\begin{{array}}{{{}|{after}}}", "c".repeat(*bar)));
+                } else {
+                    self.say(&format!(r"\begin{{{name}}}"));
+                }
+                for (i, row) in cells.iter().enumerate() {
+                    if i > 0 {
+                        self.say(r"\\");
+                    }
+                    for (j, cell) in row.iter().enumerate() {
+                        if j > 0 {
+                            self.say("&");
+                        }
+                        self.put(cell, true);
+                    }
+                }
+                if bar.is_some() {
+                    self.say(r"\end{array}\right)");
+                } else {
+                    self.say(&format!(r"\end{{{name}}}"));
+                }
+            }
+            Dot(a, b) | Cross(a, b) => {
+                let sum = |node: &Node| !matches!(node.kind, Grid(..) | Call(..));
+                self.held(a, sum(a), false);
+                self.say(if matches!(node.kind, Dot(..)) { r"\cdot " } else { r"\times " });
+                self.held(b, sum(b), false);
+            }
+            Call("conj", a) => {
+                self.say(r"\overline{");
+                self.put(a, true);
+                self.say("}");
+            }
+            Call("fact", a) => {
+                self.held(a, !matches!(a.kind, Num(_) | Var(_)), false);
+                self.say("!");
+            }
+            Choose(a, b) => {
+                self.say(r"\binom{");
+                self.put(a, true);
+                self.say("}{");
+                self.put(b, true);
+                self.say("}");
+            }
             Call(name, a) => {
                 // The only one LaTeX has no name for.
                 if *name == "arccot" {
@@ -231,22 +291,25 @@ impl Pen {
                 self.say("}");
                 self.within(a);
             }
-            Slope(a, name) => {
+            Slope(a, name, partial) => {
                 // One right inside another is a derivative of a higher order.
                 let (mut inside, mut times) = (a, 1);
-                while let Slope(next, own) = &inside.kind
+                while let Slope(next, own, _) = &inside.kind
                     && own == name
                 {
                     (inside, times) = (next, times + 1);
                 }
-                if self.style == Style::American {
+                // A mark would not say by which of the letters.
+                let long = *partial || self.style == Style::American;
+                if long {
+                    let d = if *partial { r"\partial " } else { "d" };
                     self.say(&match times {
-                        1 => format!(r"\frac{{d}}{{d{name}}}"),
-                        _ => format!(r"\frac{{d^{{{times}}}}}{{d{name}^{{{times}}}}}"),
+                        1 => format!(r"\frac{{{}}}{{{d}{name}}}", d.trim_end()),
+                        _ => format!(r"\frac{{{}^{{{times}}}}}{{{d}{name}^{{{times}}}}}", d.trim_end()),
                     });
                 }
                 self.within(inside);
-                if self.style == Style::European {
+                if !long {
                     self.say(&"'".repeat(times));
                 }
             }
@@ -266,9 +329,14 @@ impl Pen {
                 self.say("}");
                 self.held(a, matches!(a.kind, Add(_) | Neg(_) | PlusMinus(..)), true);
             }
-            Limit(a, name, to) => {
+            Limit(a, name, to, side) => {
                 self.say(&format!(r"\lim_{{{name}\to "));
                 self.put(to, true);
+                self.say(match side {
+                    Side::Both => "",
+                    Side::Above => "^{+}",
+                    Side::Below => "^{-}",
+                });
                 self.say("}");
                 self.held(a, matches!(a.kind, Add(_) | Neg(_) | PlusMinus(..)), true);
             }
@@ -295,9 +363,18 @@ impl Pen {
                     }
                 }
             }
+            List(Joint::When, all) => {
+                for (i, one) in all.iter().enumerate() {
+                    if i > 0 {
+                        self.say(if i + 1 == all.len() { r":\quad " } else { r",\; " });
+                    }
+                    self.put(one, true);
+                }
+            }
             List(joint, all) => {
                 let (open, between, close) = match (joint, self.style) {
                     (Joint::Stack, _) => (r"\begin{cases}", r"\\", r"\end{cases}"),
+                    (Joint::Either, _) => ("", r"\lor ", ""),
                     (Joint::Or, Style::American) => ("", r"\text{ or }", ""),
                     (_, Style::European) => ("", r";\quad ", ""),
                     (_, Style::American) => ("", r",\quad ", ""),
@@ -321,7 +398,7 @@ fn dotted(before: &Node, after: &Node) -> bool {
     fn digit(node: &Node) -> bool {
         match &node.kind {
             Num(_) => true,
-            Pow(a, _) => digit(a),
+            Pow(a, _) | Call("fact", a) => digit(a),
             _ => false,
         }
     }

@@ -3,6 +3,12 @@
 use super::check::holds;
 use super::*;
 
+mod calculus;
+mod differential;
+mod everyday;
+mod imaginary;
+mod matrices;
+
 const BOTH: [Style; 2] = [Style::European, Style::American];
 
 /// Does the first thing that can be done with a formula, or what is wanted for it.
@@ -24,6 +30,17 @@ fn answer(source: &str, style: Style) -> String {
 fn lines(source: &str, style: Style) -> Vec<String> {
     let steps = first(source, style).unwrap().steps;
     steps.into_iter().map(|step| step.after.tex).collect()
+}
+
+/// Makes sure that every line of all solutions of a problem can be set.
+fn drawn(source: &str, style: Style) {
+    use crate::object::math::{Look, set};
+    for task in offers(source, style).unwrap() {
+        for step in solve(source, &task, style).unwrap().steps {
+            let tex = step.after.tex;
+            assert!(set(&tex, &[], &Look::default()).is_ok(), "{source}: {tex}");
+        }
+    }
 }
 
 #[test]
@@ -108,7 +125,6 @@ fn no_answer_comes_with_a_reason() {
             ("x^2=-4", "No real solution"),
             ("x^2+x+1=0", "No real solution"),
             ("x+y=1;x+y=2", "No solution"),
-            ("x+y=1;2x+2y=2", "Both equations say the same"),
         ] {
             let solution = first(problem, style).unwrap();
             assert!(solution.answer.is_none(), "{problem}");
@@ -131,12 +147,10 @@ fn it_refuses_instead_of_guessing() {
             "2^x=x",
             "x_1=2+3",
             r"\frac{d}{dx}|x|",
-            r"1+\frac{d}{dx}x^2",
             "x=3",
             "x+1",
             "3x+",
             r"\sqrt{x}+x=y",
-            "ax>1",
             "",
         ] {
             let why = first(problem, style).err();
@@ -365,6 +379,7 @@ fn larger_systems_and_derivatives_of_functions_come_out_right() {
     for (problem, reason) in [
         ("x+y+z=1;x+y+z=2;x-y=0", "No solution"),
         ("x+y+z=1;2x+2y+2z=2;x-y=0", "These equations"),
+        ("x+y=1;2x+2y=2", "Both equations say the same"),
     ] {
         let note = first(problem, Style::American).unwrap().note.unwrap();
         assert!(note.starts_with(reason), "{problem}: {note}");
@@ -522,9 +537,7 @@ e^{x^2}\ln\left(1+x^4\right)
             let found = answer(&problem, style).replace("{,}", ".").replace(r"\approx ", "=");
             assert!(found.contains(wanted), "{problem}: {found}");
         }
-        for problem in [r"\sum_{n=1}^{\infty}\frac{1}{n}", r"\lim_{h\to 0}\frac{1}{h}"] {
-            assert!(first(problem, style).is_err(), "{problem}");
-        }
+        assert!(first(r"\sum_{n=1}^{\infty}\frac{1}{n}", style).is_err());
     }
 }
 

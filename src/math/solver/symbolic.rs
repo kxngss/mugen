@@ -6,9 +6,9 @@
 
 use super::equation::answers;
 use super::node::Kind::*;
-use super::node::{Joint, Node, Q, Sign};
+use super::node::{Joint, Node, Q, Side, Sign};
 use super::write::decimal;
-use super::{Change, End, Story, Style, Task, check, mixed, near};
+use super::{Change, End, Story, Style, Task, check, mixed, near, slope};
 use crate::app::model_download::{Model, Part};
 use crate::file::{Coming, apart};
 use serde_json::{Value, json};
@@ -169,8 +169,8 @@ fn ask(question: &Value) -> Option<Value> {
 fn names(node: &Node) -> Vec<String> {
     fn gather(node: &Node, all: &mut Vec<String>) {
         let own = match &node.kind {
-            Var(name) | Slope(_, name) | Area(_, name, _) => Some(name),
-            Sum(_, name, _) | Limit(_, name, _) => Some(name),
+            Var(name) | Slope(_, name, _) | Area(_, name, _) => Some(name),
+            Sum(_, name, _) | Limit(_, name, ..) => Some(name),
             _ => None,
         };
         if let Some(own) = own.filter(|own| !all.contains(own)) {
@@ -205,10 +205,13 @@ fn code(node: &Node, names: &[String]) -> Option<String> {
         Root(a, index) => format!("({}**Rational(1,{index}))", go(a)?),
         Log(base, a) => format!("log({},{})", go(a)?, go(base)?),
         Call("log", a) => format!("log({},10)", go(a)?),
+        Choose(a, b) => format!("binomial({},{})", go(a)?, go(b)?),
         Call(name, a) => {
             let name = match *name {
+                "fact" => "factorial",
                 "ln" => "log",
                 "abs" => "Abs",
+                "conj" => "conjugate",
                 "arcsin" => "asin",
                 "arccos" => "acos",
                 "arctan" => "atan",
@@ -220,14 +223,22 @@ fn code(node: &Node, names: &[String]) -> Option<String> {
             };
             format!("{name}({})", go(a)?)
         }
-        Slope(a, name) => format!("Derivative({},{})", go(a)?, letter(name)?),
+        Slope(a, name, _) => format!("Derivative({},{})", go(a)?, letter(name)?),
         Area(a, name, None) => format!("Integral({},{})", go(a)?, letter(name)?),
         Area(a, name, Some(ends)) | Sum(a, name, ends) => {
             let what = if matches!(node.kind, Sum(..)) { "Sum" } else { "Integral" };
             let [low, high] = [go(&ends[0])?, go(&ends[1])?];
             format!("{what}({},({},{low},{high}))", go(a)?, letter(name)?)
         }
-        Limit(a, name, to) => format!("Limit({},{},{},'+-')", go(a)?, letter(name)?, go(to)?),
+        Limit(a, name, to, side) => {
+            let way = match side {
+                Side::Both if to.value(&|_| Some(0.0)).is_some_and(f64::is_infinite) => "+",
+                Side::Both => "+-",
+                Side::Above => "+",
+                Side::Below => "-",
+            };
+            format!("Limit({},{},{},'{way}')", go(a)?, letter(name)?, go(to)?)
+        }
         _ => return None,
     })
 }
@@ -407,7 +418,11 @@ pub(super) fn solve(problem: &Node, task: &Task, style: Style) -> Option<(Story,
             }
             (after, End::Done(None))
         }
-        Task::Slope(_) if matches!(problem.kind, Slope(..)) => {
+        Task::Limit | Task::Sum => {
+            let said = question("value", vec![whole()?], None)?;
+            (formula(said.get("value")?, &names, "k")?, End::Done(None))
+        }
+        Task::Slope(_) if slope::only(problem).is_some() && problem.sides().is_none() => {
             let said = question("value", vec![whole()?], None)?;
             (formula(said.get("value")?, &names, "k")?, End::Done(None))
         }

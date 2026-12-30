@@ -1,6 +1,6 @@
 //! What a formula means: numbers, letters, and what is done with them. Numbers are exact.
 
-use super::series;
+use super::{counting, series};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The largest number that is still worked with. Up to here even ordinary numbers are exact.
@@ -112,6 +112,8 @@ pub enum Sign {
     Least,
     /// The right side is the left one, rounded.
     Near,
+    /// The left side is one of the numbers on the right.
+    In,
 }
 
 impl Sign {
@@ -124,8 +126,28 @@ impl Sign {
             Self::More => Self::Less,
             Self::Least => Self::Most,
             Self::Near => Self::Near,
+            Self::In => Self::In,
         }
     }
+}
+
+/// From where a letter goes to a number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Side {
+    Both,
+    Above,
+    Below,
+}
+
+/// What stands around a matrix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fence {
+    /// Nothing, which is only so while it is being read.
+    Bare,
+    Round,
+    Square,
+    /// Bars, which mean its determinant.
+    Bars,
 }
 
 /// How several things on one line are held together.
@@ -136,6 +158,10 @@ pub enum Joint {
     Stack,
     /// Either of them.
     Or,
+    /// The same with a sign, for an answer that is only one part of a line.
+    Either,
+    /// What follows if everything before it is true.
+    When,
     /// Both of `1 < x` and `x < 3`, written as one.
     Between,
 }
@@ -162,16 +188,23 @@ pub enum Kind {
     Call(&'static str, Box<Node>),
     /// A logarithm, its base first. Those everybody has a name for are functions.
     Log(Box<Node>, Box<Node>),
-    /// The derivative by a letter, still to be worked out.
-    Slope(Box<Node>, String),
+    /// How many ways there are to choose the second number of things out of the first.
+    Choose(Box<Node>, Box<Node>),
+    /// The derivative by a letter, still to be worked out, and whether it is written as a partial one.
+    Slope(Box<Node>, String, bool),
     /// The integral by a letter, still to be worked out, and from where to where it goes.
     Area(Box<Node>, String, Option<Box<[Node; 2]>>),
     /// A sum over the whole numbers a letter goes through, from the first to the last.
     Sum(Box<Node>, String, Box<[Node; 2]>),
     /// What something comes close to when a letter goes to a number.
-    Limit(Box<Node>, String, Box<Node>),
+    Limit(Box<Node>, String, Box<Node>, Side),
     /// What something is at the second value of a letter, less what it is at the first.
     Reach(Box<Node>, String, Box<[Node; 2]>),
+    /// A matrix, or a vector if it has only one row or column, and after which column a bar stands.
+    Grid(Fence, Option<usize>, Vec<Vec<Node>>),
+    /// The products of two vectors, one of them a number and the other a vector.
+    Dot(Box<Node>, Box<Node>),
+    Cross(Box<Node>, Box<Node>),
     Rel(Sign, Box<Node>, Box<Node>),
     List(Joint, Vec<Node>),
 }
@@ -250,18 +283,22 @@ impl Node {
             Add(all) | Mul(all) | List(_, all) => all.iter().collect(),
             Neg(a)
             | Root(a, _)
-            | Slope(a, _)
+            | Slope(a, ..)
             | Area(a, _, None)
             | Call(_, a)
             | PlusMinus(None, a) => vec![a],
             Area(a, _, Some(ends)) | Reach(a, _, ends) | Sum(a, _, ends) => {
                 vec![a, &ends[0], &ends[1]]
             }
-            Limit(a, _, to) => vec![a, to],
+            Limit(a, _, to, _) => vec![a, to],
+            Grid(_, _, cells) => cells.iter().flatten().collect(),
             Div(a, b)
+            | Dot(a, b)
+            | Cross(a, b)
             | Ratio(a, b)
             | Pow(a, b)
             | Log(a, b)
+            | Choose(a, b)
             | Rel(_, a, b)
             | PlusMinus(Some(a), b) => vec![a, b],
         }
@@ -274,7 +311,7 @@ impl Node {
             Num(_) | Var(_) | Fixed(..) => self.kind.clone(),
             Neg(a) => Neg(one(a)),
             Root(a, index) => Root(one(a), *index),
-            Slope(a, name) => Slope(one(a), name.clone()),
+            Slope(a, name, partial) => Slope(one(a), name.clone(), *partial),
             Area(a, name, ends) => {
                 let ends = ends.as_ref().map(|ends| Box::new([*one(&ends[0]), *one(&ends[1])]));
                 Area(one(a), name.clone(), ends)
@@ -283,7 +320,7 @@ impl Node {
                 let ends = Box::new([*one(&ends[0]), *one(&ends[1])]);
                 Sum(one(a), name.clone(), ends)
             }
-            Limit(a, name, to) => Limit(one(a), name.clone(), one(to)),
+            Limit(a, name, to, side) => Limit(one(a), name.clone(), one(to), *side),
             Reach(a, name, ends) => {
                 let ends = Box::new([*one(&ends[0]), *one(&ends[1])]);
                 Reach(one(a), name.clone(), ends)
@@ -294,6 +331,13 @@ impl Node {
             Ratio(a, b) => Ratio(one(a), one(b)),
             Pow(a, b) => Pow(one(a), one(b)),
             Log(a, b) => Log(one(a), one(b)),
+            Choose(a, b) => Choose(one(a), one(b)),
+            Dot(a, b) => Dot(one(a), one(b)),
+            Cross(a, b) => Cross(one(a), one(b)),
+            Grid(fence, bar, cells) => {
+                let mut row = |row: &Vec<Self>| row.iter().map(&mut *by).collect();
+                Grid(*fence, *bar, cells.iter().map(&mut row).collect())
+            }
             Rel(sign, a, b) => Rel(*sign, one(a), one(b)),
             Add(all) => Add(all.iter().map(by).collect()),
             Mul(all) => Mul(all.iter().map(by).collect()),
@@ -331,7 +375,7 @@ impl Node {
         if let Area(inside, own, Some(_))
         | Reach(inside, own, _)
         | Sum(inside, own, _)
-        | Limit(inside, own, _) = &self.kind
+        | Limit(inside, own, ..) = &self.kind
         {
             let mut inner = inside.letters();
             inner.retain(|name| name != own);
@@ -411,11 +455,13 @@ impl Node {
             }
             Call(name, a) => called(name, go(a)?),
             Log(a, b) => called("ln", go(b)?) / called("ln", go(a)?),
-            Slope(a, name) => series::slope(a, name, of)?,
+            Choose(a, b) => counting::chosen(go(a)?, go(b)?),
+            Slope(a, name, _) => series::slope(a, name, of)?,
             Area(a, name, Some(ends)) => series::area(a, name, ends, of)?,
             Sum(a, name, ends) => series::total(a, name, ends, of)?,
-            Limit(a, name, to) => series::limit(a, name, to, of)?,
+            Limit(a, name, to, side) => series::limit(a, name, to, *side, of)?,
             PlusMinus(..) | Area(..) | Reach(..) | Rel(..) | List(..) => return None,
+            Grid(..) | Dot(..) | Cross(..) => return None,
         })
     }
 
@@ -475,6 +521,8 @@ fn called(name: &str, of: f64) -> f64 {
         "log" => above(0.0).log10(),
         "exp" => of.exp(),
         "abs" => of.abs(),
+        "conj" => of,
+        "fact" => counting::factorial(of),
         _ => f64::NAN,
     }
 }
