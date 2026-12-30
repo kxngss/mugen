@@ -1,5 +1,7 @@
 //! Starts Mugen: reads what is kept, puts the window where it was, hands input and closing to the
 //! rest and runs.
+// No terminal beside the window on Windows. Debug builds keep it, for what they print.
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 #[macro_use]
 mod interface;
