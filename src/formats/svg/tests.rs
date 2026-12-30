@@ -40,7 +40,11 @@ fn sound(svg: &str) {
         let id: String = part.chars().take_while(char::is_ascii_digit).collect();
         assert!(svg.contains(&format!("id=\"i{id}\"")), "{id}");
     }
-    assert!(!svg.contains("NaN") && !svg.contains("inf"));
+    // Not in the fonts and pictures, whose letters can spell anything.
+    let plain: String = (svg.split("base64,").enumerate())
+        .map(|(i, part)| if i == 0 { part } else { part.split_once(['\"', ')']).unwrap().1 })
+        .collect();
+    assert!(!plain.contains("NaN") && !plain.contains("inf"));
 }
 
 #[test]

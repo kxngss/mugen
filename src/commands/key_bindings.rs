@@ -256,7 +256,7 @@ commands! {
         Palette "palette" "Command palette" ["Ctrl+K"];
         ZoomSelection "zoom-selection" "Zoom to selection" ["Shift+2"];
         Minimap "minimap" "Show or hide the minimap" ["Alt+M"];
-        Eyedropper "eyedropper" "Pick a color from the board" ["I"];
+        Eyedropper "eyedropper" "Pick a color from the board" ["Shift+I"];
         PreviousTool "previous-tool" "Previous tool" ["X"];
         CopyPicture "copy-picture" "Copy selection as a picture" ["Alt+Shift+S"];
         ViewBack "view-back" "Back to the view before" ["Shift+B"];
@@ -532,5 +532,14 @@ mod tests {
         assert!(found("zoom").len() >= 4 && found("layers").contains(&Command::Lock));
         assert!(found("p").contains(&Command::Pencil));
         assert!(found("nothing").is_empty());
+    }
+
+    #[test]
+    fn no_two_commands_come_with_the_same_keys() {
+        let all = || ALL.iter().flat_map(|command| command.usual().into_iter().map(move |k| (k, *command)));
+        for (keys, command) in all() {
+            let same: Vec<Command> = all().filter(|(k, _)| *k == keys).map(|(_, it)| it).collect();
+            assert_eq!(same, [command], "{keys}");
+        }
     }
 }

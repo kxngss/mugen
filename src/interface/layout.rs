@@ -425,7 +425,7 @@ pub fn beside_bars(c: &Canvas, want: [f32; 4], gap: f32, viewport: (f32, f32)) -
 }
 
 /// What the toolbar and the pages bar take of the window.
-fn bars(c: &Canvas, viewport: (f32, f32)) -> [[f32; 4]; 2] {
+pub fn bars(c: &Canvas, viewport: (f32, f32)) -> [[f32; 4]; 2] {
     let places = of(c, viewport);
     let pages = &places.pages;
     [

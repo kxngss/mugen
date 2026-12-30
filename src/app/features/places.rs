@@ -183,6 +183,8 @@ pub(super) static SPOTS: &[Spot] = &[
     spot("features-keep", Place::Panels, "Remember the filter", of(&[KeepFilter])),
     spot("features-undo-all", Place::Panels, "Undo turning all on or off", of(&[UndoAll])),
     spot("recent-", Place::Panels, "Recent colors", of(&[RecentColors])),
+    // It has no control, only lines that show while something is moved.
+    spot("even-spacing", Place::Selection, "Equal spacing guides", of(&[EvenSpacing])),
     // The shape picker.
     spot("shape-favorite", Place::Shapes, "Favorite shapes", of(&[FavoriteShapes])),
     // The settings of a page.

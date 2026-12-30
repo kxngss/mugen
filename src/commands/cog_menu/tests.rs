@@ -69,7 +69,7 @@ fn the_pointer_opens_one_group_at_a_time_without_a_click() {
     level(&app, ["menu-file", "menu-recover"]);
     hover(&mut app, "menu-canvas");
     assert_eq!(open(&app), ["canvas"]);
-    level(&app, ["menu-canvas", "menu-find"]);
+    level(&app, ["menu-canvas", "menu-focus"]);
     hover(&mut app, "menu-focus");
     assert_eq!(open(&app), ["canvas"], "it stays while it is used");
     hover(&mut app, "menu-find");
@@ -116,28 +116,30 @@ fn a_way_across_another_row_does_not_close_the_entries() {
         let right = place[0] > row[0];
         assert_eq!(right, width > 1000.0, "{place:?} {row:?}");
         assert!(place[0] >= 0.0 && place[0] + place[2] <= width);
-        // From the far end of the row down to the last entry, across the row under it.
+        // From the far end of the row up to an entry, across the row over it.
         let from = [
             row[0] + row[2] * if right { 0.5 } else { 0.4 },
-            row[1] + 26.0,
+            row[1] + 4.0,
         ];
         let to = [
             place[0] + if right { 12.0 } else { place[2] - 12.0 },
-            place[1] + place[3] - 12.0,
+            row[1] - 20.0,
         ];
         let mut crossed = false;
         for i in 0..=30 {
             let at = [0, 1].map(|k| from[k] + (to[k] - from[k]) * i as f32 / 30.0);
             app.pointer_move(at[0], at[1]);
             app.frame(FRAME);
-            crossed |= app.state.file.walk.over.is_empty();
+            crossed |= app.state.file.walk.over != app.state.file.walk.open;
             assert_eq!(open(&app), ["canvas"], "step {i} at {width}");
         }
         assert!(crossed, "the way led over the other row");
-        run(&mut app, 0.5);
+        // An entry without a menu of its own, which would lie over the rows.
+        hover(&mut app, "menu-focus");
         assert_eq!(open(&app), ["canvas"]);
 
         // Who stops on the other row means it, and so does who goes straight there.
+        let from = [from[0], row[1] + 26.0];
         app.pointer_move(from[0], from[1]);
         run(&mut app, 0.1);
         let step = if right { 9.0 } else { -9.0 };

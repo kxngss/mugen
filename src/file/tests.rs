@@ -1017,7 +1017,7 @@ fn the_keyboard_goes_through_the_whole_menu() {
         settle(&mut app);
         key(&mut app, enter, Mods::NONE);
         settle(&mut app);
-        through(&mut app, &["find", "code", "clear", "views", "focus"]);
+        through(&mut app, &["find", "code", "mind-map", "components", "clear", "views", "present", "focus"]);
         // One more menu in, and out again step by step.
         key(&mut app, Key::Right, Mods::NONE);
         settle(&mut app);

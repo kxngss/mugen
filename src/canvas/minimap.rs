@@ -4,6 +4,7 @@ use super::Canvas;
 use crate::interface::{layout, surfaces};
 use crate::object;
 use crate::pages::layers::panel::placement;
+use crate::toolbar::panel;
 use rune::{Drag, El, Phase, Shape, Tx, col, el};
 
 const SIZE: [f64; 2] = [180.0, 120.0];
@@ -13,32 +14,29 @@ const GAP: f32 = 12.0;
 /// The height of the strip it is moved by.
 const GRIP: f32 = 16.0;
 
-/// Where its top left corner is: where the user left it, or else the bottom right corner of the
-/// free space, beside the layers panel if that is there.
-pub fn place(c: &Canvas, viewport: (f32, f32)) -> [f32; 2] {
+/// Where its top left corner is: where the user left it, or else as near to the bottom right corner
+/// of the free space as the bars and the panels let it. `None` where they leave no room.
+pub fn place(c: &Canvas, viewport: (f32, f32)) -> Option<[f32; 2]> {
     let [w, h] = SIZE.map(|side| side as f32);
     if let Some([x, y]) = c.dock.minimap_at {
         // A smaller window must not lose it.
-        return [
+        return Some([
             x.min(viewport.0 - w).max(0.0),
             y.min(viewport.1 - h).max(0.0),
-        ];
+        ]);
     }
     let [_, _, right, bottom] = layout::free(c, viewport);
-    let [mut x, y] = [right - w - GAP, bottom - h - GAP];
-    if let Some([px, py, pw, ph]) = placement::spot(c, viewport).map(|spot| spot.rect)
-        && px < x + w
-        && px + pw > x
-        && py < y + h
-        && py + ph > y
-    {
-        x = if px - w - GAP >= 0.0 {
-            px - w - GAP
-        } else {
-            px + pw + GAP
-        };
+    let mut taken = layout::bars(c, viewport).to_vec();
+    taken.extend(placement::spot(c, viewport).map(|spot| spot.rect));
+    if c.settings.is_some() || c.stock.is_open() {
+        taken.push(layout::settings(viewport));
     }
-    [x, y]
+    if panel::is_grown(c) {
+        let bar = layout::of(c, viewport).bar;
+        taken.push(panel::rect(viewport, &bar, c.dock.set_height()));
+    }
+    let want = [right - w - GAP, bottom - h - GAP, w, h];
+    layout::beside_all(want, &taken, GAP, viewport)
 }
 
 /// The part of the board it shows, its zoom, and where the world's origin lies in it.
@@ -65,7 +63,7 @@ fn fit(c: &Canvas) -> (f64, [f64; 2]) {
 
 /// Where a point of the board is on it, in the window.
 pub fn spot(c: &Canvas, world: [f64; 2]) -> [f32; 2] {
-    let (corner, (zoom, origin)) = (place(c, c.viewport()), fit(c));
+    let (corner, (zoom, origin)) = (place(c, c.viewport()).unwrap_or_default(), fit(c));
     [0, 1].map(|i| corner[i] + (origin[i] + world[i] * zoom) as f32)
 }
 
@@ -93,7 +91,7 @@ fn grip(c: &Canvas) -> El {
         .size(w, GRIP)
         .hit()
         .on_drag(|c: &mut Canvas, d: &mut Drag, _: &mut Tx| {
-            let at = place(c, c.viewport());
+            let at = place(c, c.viewport()).unwrap_or(c.dock.minimap_grip);
             match d.phase {
                 Phase::Down => c.dock.minimap_grip = at,
                 Phase::Move => {

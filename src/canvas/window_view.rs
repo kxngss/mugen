@@ -418,14 +418,19 @@ pub fn window(canvas: &Canvas, cx: &mut Cx<Canvas>) -> El {
                 }),
         )
         // Over the layers panel, so that it stays in reach wherever it is moved.
-        .children((canvas.dock.minimap && Command::Minimap.allowed() && !open && !alone).then(|| {
-            let [x, y] = minimap::place(canvas, size);
-            el().absolute(x, y).child(minimap::view(canvas))
-        }))
+        .children(
+            (canvas.dock.minimap && Command::Minimap.allowed() && !open && !alone)
+                .then(|| minimap::place(canvas, size))
+                .flatten()
+                .map(|[x, y]| el().absolute(x, y).child(minimap::view(canvas))),
+        )
         .children(if open || alone {
             Vec::new()
         } else {
-            let [x, y] = minimap::place(canvas, size);
+            let [x, y] = minimap::place(canvas, size).unwrap_or_else(|| {
+                let [_, _, right, bottom] = crate::interface::layout::free(canvas, size);
+                [right - 192.0, bottom - 132.0]
+            });
             super::helpers::views(canvas, [x + 192.0, y + 132.0])
         })
         .children(pages_bar::menu(canvas))

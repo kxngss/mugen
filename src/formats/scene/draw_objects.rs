@@ -15,7 +15,7 @@ use crate::object::text::parts::Parts;
 use crate::object::text::{self, Overflow, Sizing, TextBody};
 use crate::object::{Body, Object};
 use rune::Color;
-use rune::text::{Alignment, BrokenParagraph, RichLayoutOptions, TextSystem};
+use rune::text::{Alignment, BreakReason, BrokenParagraph, RichLayoutOptions, TextSystem};
 use std::sync::Arc;
 
 /// How much finer than a point curves are worked out.
@@ -371,7 +371,7 @@ impl Painter {
             for span in block.spans.iter().filter(|s| s.bg.is_some()) {
                 let range = span.start as usize..span.end as usize;
                 let back = span.bg.unwrap_or(Color::TRANSPARENT);
-                for (rect, _) in stretches(&laid, &range, at).take(block.most) {
+                for (rect, _) in stretches(&laid, &said, &range, at).take(block.most) {
                     all.push(Item::fill(Path::rect(rect).placed(place), back));
                 }
             }
@@ -395,10 +395,15 @@ impl Painter {
             }
             for (ranges, through) in [(under, false), (struck, true)] {
                 for range in ranges {
-                    for (rect, line) in stretches(&laid, &range, at).take(block.most) {
+                    for (rect, line) in stretches(&laid, &said, &range, at).take(block.most) {
                         let [offset, tall] = line[usize::from(through)];
                         let top = line[2][0] - offset;
-                        let rect = [rect[0], top, rect[2], top + tall];
+                        // As Rune does, not under the space a line was broken at.
+                        let [left, right] = if through { [rect[0], rect[2]] } else { line[3] };
+                        if left >= right {
+                            continue;
+                        }
+                        let rect = [left, top, right, top + tall];
                         all.push(Item::fill(
                             Path::rect(rect).placed(place),
                             tone(range.start),
@@ -675,15 +680,21 @@ fn artwork(photo: &Photo, place: &Matrix) -> Option<Item> {
 }
 
 /// Where the lines of a paragraph show a part of its words: the box, and the offset and height of
-/// the line under and through them, and where they stand.
+/// the line under and through them, where they stand, and from where to where to underline them.
 fn stretches<'a>(
     laid: &'a BrokenParagraph,
+    said: &'a str,
     range: &std::ops::Range<usize>,
     at: P,
-) -> impl Iterator<Item = ([f64; 4], [P; 3])> + use<'a> {
+) -> impl Iterator<Item = ([f64; 4], [P; 4])> + use<'a> {
     let range = range.clone();
     laid.lines().filter_map(move |line| {
         let mut across: Option<[f64; 2]> = None;
+        let mut under_them: Option<[f64; 2]> = None;
+        let wrapped = matches!(line.break_reason(), BreakReason::Regular | BreakReason::Emergency);
+        let own = line.text_range();
+        let words = said.get(own.clone()).filter(|_| wrapped);
+        let end = words.map_or(own.end, |words| own.start + words.trim_end().len());
         for run in line.glyph_runs() {
             let mut x = f64::from(run.offset());
             for cluster in run.visual_clusters() {
@@ -691,15 +702,21 @@ fn stretches<'a>(
                 if range.contains(&cluster.text_range().start) {
                     let [from, to] = across.unwrap_or([x, next]);
                     across = Some([from.min(x), to.max(next)]);
+                    if cluster.text_range().start < end {
+                        let [from, to] = under_them.unwrap_or([x, next]);
+                        under_them = Some([from.min(x), to.max(next)]);
+                    }
                 }
                 x = next;
             }
         }
         let [from, to] = across?;
-        let metrics = line.glyph_runs().next()?.metrics();
+        let first = line.glyph_runs().next()?;
+        let metrics = first.metrics();
         let or = |v: f32, usual: f64| if v == 0.0 { usual } else { f64::from(v) };
         // As Rune draws them.
-        let under = or(metrics.underline_offset, -2.0).min(-1.0);
+        let thick = (f64::from(first.font_size()) * 0.1).max(1.0);
+        let under = -(thick / 2.0).ceil();
         let through = or(
             metrics.strikethrough_offset,
             f64::from(metrics.ascent) * 0.32,
@@ -709,9 +726,10 @@ fn stretches<'a>(
         Some((
             [at[0] + from, at[1] + top, at[0] + to, at[1] + foot],
             [
-                [under, or(metrics.underline_size, 1.0).max(0.5)],
+                [under, thick.floor()],
                 [through, or(metrics.strikethrough_size, 1.0).max(0.5)],
                 [base, 0.0],
+                under_them.unwrap_or_default().map(|x| at[0] + x),
             ],
         ))
     })

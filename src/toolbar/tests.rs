@@ -704,6 +704,26 @@ fn a_shape_without_a_fill_takes_a_colour_for_its_outline() {
 }
 
 #[test]
+fn the_minimap_covers_neither_the_pages_nor_the_tool_settings() {
+    let over = |a: [f32; 4], b: [f32; 4]| (0..2).all(|i| a[i] < b[i] + b[i + 2] && b[i] < a[i] + a[i + 2]);
+    let shown = |app: &Runtime<Canvas>| app.elements().iter().any(|e| e.key.as_deref() == Some("minimap"));
+    let mut app = app((1000.0, 800.0));
+    for corner in 0..4 {
+        app.update(|c, _| crate::app_settings::put(c, Set::PagesAt, f64::from(corner)));
+        settle(&mut app);
+        click(&mut app, "show-pages");
+        assert!(!over(rect(&app, "minimap"), rect(&app, "pages")), "{corner}");
+        click(&mut app, "hide-pages");
+    }
+    right_click(&mut app, "tool-text");
+    assert!(!shown(&app) || !over(rect(&app, "minimap"), rect(&app, "panel")));
+    // A small window has no room for it.
+    app.set_viewport((240.0, 320.0), 1.0);
+    settle(&mut app);
+    assert!(!shown(&app));
+}
+
+#[test]
 fn a_drag_on_the_minimap_moves_as_far_as_the_pointer_does() {
     let mut app = app((1000.0, 800.0));
     let [x, y, w, h] = rect(&app, "minimap");
